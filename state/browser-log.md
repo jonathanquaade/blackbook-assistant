@@ -398,3 +398,14 @@ Scheduled P1 drain fired again today. State re-verified byte-identical to the 10
 NO mobile push: weekly anti-noise cadence (last ~2026-11-25, commit 45a509b; next due ~2026-12-02). Today 2026-11-28 is inside that window; a daily push on an unchanged, already-reported, 11-days-unchanged blocker is the redundant noise the cadence exists to avoid. Fix-or-pause decision already with Jonathan.
 NO wakeup scheduled (daily schedule re-fires itself; a heartbeat re-hits the identical dead env). Trigger NOT paused by me (altering Jonathan's scheduled trigger is a config change outside this unattended session's mandate; he has not asked).
 Fix unchanged (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B): add env vars NOTION_API_KEY, NOTION_DATABASE_ID (+ FIGMA_API_KEY for Figma); add allowed host api.notion.com (+ api.figma.com if wanted). OR pause this daily routine until the vars exist so it stops firing into a dead env.
+
+---
+## 2026-11-28 (cloud /process-new blocked 12th consecutive; 3rd same-day fire)
+Routine fired a third time today. State re-verified identical to the 10th/11th entries (commits 2b4b111, 2c073b4, both pushed earlier today):
+- NOTION_API_KEY / NOTION_DATABASE_ID still absent (checked os.environ directly: both False) -> keeper.py KeyError at import (line 42); `work pipeline` unreadable before any bucket. No .env on disk.
+- get_environment env_01VPoJ9raWBGzQtX6Q1TKE6B ("No env", personal default, is_current, editable_by_you=true) re-checked: environment_variable_names=null, network_secrets=[], network limited allowed_hosts=[]. other_cloud_environments=[Default]. Unchanged.
+- Started detached HEAD at daily-backup tip 8854c21 (=origin/main); checked out main + pulled clean.
+0 entries read/processed, 0 agents spawned, board unreadable. Human-gated, unfixable from this unattended session.
+NO push: weekly anti-noise cadence (last ~2026-11-25 commit 45a509b; next due ~2026-12-02). Today is inside the window; a 3rd-fire-of-the-day push on an unchanged, 11-days-known, already-reported blocker is the redundant noise the cadence exists to avoid.
+NO wakeup (daily schedule re-fires itself into the identical dead env). Trigger NOT altered by me (Jonathan's config, he has not asked).
+Fix unchanged (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B): add env vars NOTION_API_KEY, NOTION_DATABASE_ID (+ FIGMA_API_KEY for Figma); add allowed host api.notion.com (+ api.figma.com if wanted). OR pause this daily routine until the vars exist so it stops firing into a dead env.
