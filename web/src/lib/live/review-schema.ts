@@ -29,6 +29,19 @@ interface SchemaProperty {
   multi_select?: { options?: { name: string }[] };
 }
 
+/** Strongest first, in every row. Labels are Notion's own; an option the map does not know keeps schema order, after the known ones. */
+export const OPTION_RANK: Record<string, string[]> = {
+  "Work With?": ["Definitely", "Yes", "In a pinch", "No", "Unvetted"],
+  Familiarity: ["Know them well", "Met or spoken", "Recommended by a friend", "Don't know them"],
+  "Worked Together": ["Repeatedly", "Once", "Never"],
+};
+export function orderOptions(name: string, options: string[]): string[] {
+  const rank = OPTION_RANK[name];
+  if (!rank) return options;
+  const at = (option: string) => (rank.includes(option) ? rank.indexOf(option) : rank.length);
+  return options.map((option, index) => ({ option, index })).sort((a, b) => at(a.option) - at(b.option) || a.index - b.index).map((item) => item.option);
+}
+
 export function buildEditSchema(properties: Record<string, SchemaProperty>): EditField[] {
   const fields: EditField[] = [];
   let country = false;
@@ -45,7 +58,7 @@ export function buildEditSchema(properties: Record<string, SchemaProperty>): Edi
     else if (property.type === "select") {
       const options = (property.select?.options ?? []).map((option) => option.name);
       const numeric = options.length > 0 && options.length <= 5 && options.every((option) => /^[1-5]$/.test(option));
-      fields.push({ name, kind: numeric ? "segmented" : "select", options: numeric ? [...options].sort() : options });
+      fields.push({ name, kind: numeric ? "segmented" : "select", options: numeric ? [...options].sort() : orderOptions(name, options) });
     }
   }
   return fields;

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { NotionPage } from "./live/projection";
 import { projectReviewEntry } from "./live/review";
-import { buildEditSchema, editPayload, mergeEdits } from "./live/review-schema";
-import { approveAttempt, approveWith, gateComplete, isMissing, questionFor, questionList } from "./review-approve";
+import { buildEditSchema, editPayload, mergeEdits, orderOptions } from "./live/review-schema";
+import { approveAttempt, approveWith, assignQuestions, gateComplete, isMissing, questionList } from "./review-approve";
 import { decide, emptyQueue } from "./review-queue";
 
 const sel = (...names: string[]) => ({ type: "select", select: { options: names.map((name) => ({ name })) } });
@@ -82,11 +82,35 @@ test("confirming records Approve with the filled values; cancel records nothing"
   assert.deepEqual(emptyQueue, { decisions: {}, history: [], edits: {} });
 });
 
-test("an open question about a missing field is surfaced beside it", () => {
-  const questions = questionList("1. Worked Together? (Int Magic) 2. Rating?");
-  assert.match(questionFor(questions, "Worked Together") ?? "", /Int Magic/);
-  assert.equal(questionFor(questions, "Rating"), "Rating?");
-  assert.equal(questionFor(questions, "Familiarity"), null);
+test("each open question appears once, under the first missing field it names, with whole-name matching", () => {
+  const questions = questionList("1. Worked Together / Familiarity? (Int Magic) 2. Rating? 3. Work With?");
+  const names = ["Rating", "Familiarity", "Worked Together", "Work With?"];
+  const assigned = assignQuestions(questions, names);
+  assert.deepEqual(assigned.Familiarity, ["Worked Together / Familiarity? (Int Magic)"], "named by two fields, shown under the first one in prompt order");
+  assert.equal(assigned["Worked Together"], undefined, "not repeated under the second field");
+  assert.deepEqual(assigned.Rating, ["Rating?"]);
+  assert.deepEqual(assigned["Work With?"], ["Work With?"]);
+  // "Work With" must never match "Worked".
+  assert.deepEqual(assignQuestions(["Worked Together / Familiarity?"], ["Work With?", "Worked Together"]), { "Worked Together": ["Worked Together / Familiarity?"] });
+  const all = Object.values(assigned).flat();
+  assert.equal(new Set(all).size, all.length);
+});
+
+test("judgment options render strongest first, labels untouched, unknown options keep schema order after", () => {
+  const fields = buildEditSchema({
+    Rating: sel("5", "4", "3", "2", "1"),
+    "Work With?": sel("Yes", "Definitely", "In a pinch", "No", "Unvetted"),
+    Familiarity: sel("Know them well", "Met or spoken", "Recommended by a friend", "Don't know them"),
+    "Worked Together": sel("Repeatedly", "Once", "Never"),
+    Type: sel("Studio", "Person"),
+  });
+  const options = (name: string) => fields.find((field) => field.name === name)?.options;
+  assert.deepEqual(options("Work With?"), ["Definitely", "Yes", "In a pinch", "No", "Unvetted"]);
+  assert.deepEqual(options("Familiarity"), ["Know them well", "Met or spoken", "Recommended by a friend", "Don't know them"]);
+  assert.deepEqual(options("Worked Together"), ["Repeatedly", "Once", "Never"]);
+  assert.deepEqual(options("Rating"), ["1", "2", "3", "4", "5"], "Rating stays 1 to 5 left to right");
+  assert.deepEqual(options("Type"), ["Studio", "Person"], "fields without a rank map keep schema order");
+  assert.deepEqual(orderOptions("Work With?", ["Maybe", "No", "Yes", "Definitely"]), ["Definitely", "Yes", "No", "Maybe"]);
 });
 
 test("the gate fails closed: approval is blocked unless the schema loaded", async () => {

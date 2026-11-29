@@ -39,11 +39,12 @@ export const gateComplete = (missing: EditField[], values: EditValues) => missin
 export const approveWith = (state: QueueState, id: string, payload: EditValues): QueueState =>
   decide(saveEdits(state, id, payload), id, "approve", "");
 
+/** Whole field names only: "Work With" never matches "Worked". */
 const HINTS: Record<string, RegExp> = {
-  Rating: /rating|rate\b/i,
-  Familiarity: /familiar|know (them|him|her)/i,
-  "Worked Together": /worked? together|worked with|work(ed)? with .* before|together/i,
-  "Work With?": /work with\??(?!ed)|would you work/i,
+  Rating: /\brating\b/i,
+  Familiarity: /\bfamiliarity\b/i,
+  "Worked Together": /\bworked together\b/i,
+  "Work With?": /\bwork with\b/i,
 };
 
 /** "1. Rating? 2. Familiarity?" or one per line, as a short list. */
@@ -53,5 +54,15 @@ export function questionList(value: string): string[] {
   return parts.map((part) => part.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean);
 }
 
-/** The agent's open question about a field, if there is one, so the context sits beside the field. */
-export const questionFor = (questions: string[], field: string) => questions.find((question) => HINTS[field]?.test(question)) ?? null;
+/**
+ * Each open question appears once, under the first missing field it names (in prompt order), so the
+ * agent's context sits beside the field without repeating.
+ */
+export function assignQuestions(questions: string[], missing: string[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const question of questions) {
+    const field = missing.find((name) => HINTS[name]?.test(question));
+    if (field) (out[field] ??= []).push(question);
+  }
+  return out;
+}

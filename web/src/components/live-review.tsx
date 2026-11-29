@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
 import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
-import { approveAttempt, approveWith, canApprove, type SchemaStatus, gateComplete, questionFor, questionList } from "@/lib/review-approve";
+import { approveAttempt, approveWith, canApprove, type SchemaStatus, assignQuestions, gateComplete, questionList } from "@/lib/review-approve";
 import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, type QueueState } from "@/lib/review-queue";
 import { setLiveReviewCount } from "@/lib/review-count";
 import { Modal } from "./modal";
@@ -551,7 +551,7 @@ function LiveEntry({
             }}
           >
             {gate.missing.map((f, index) => {
-              const question = questionFor(questions, f.name);
+              const fieldQuestions = assignQuestions(questions, gate.missing.map((m) => m.name))[f.name] ?? [];
               return (
                 <div className="gate-field" key={f.name}>
                   <span className="gate-label">{f.name}</span>
@@ -566,7 +566,11 @@ function LiveEntry({
                   ) : (
                     optionPills(f, index)
                   )}
-                  {question && <p className="gate-question">{question}</p>}
+                  {fieldQuestions.map((question) => (
+                    <p className="gate-question" key={question}>
+                      {question}
+                    </p>
+                  ))}
                 </div>
               );
             })}
