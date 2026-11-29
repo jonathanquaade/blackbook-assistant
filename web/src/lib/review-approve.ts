@@ -63,6 +63,15 @@ export function approveAttempt(schema: EditField[], original: ReviewEntry, edits
   return { kind: "prompt", missing, optional, questions, unsure };
 }
 
+/**
+ * What a key press inside "Before you approve" does. Approving takes a deliberate act: a click on the Approve
+ * button, or Cmd/Ctrl+Enter, and only once the required fields are set. A bare Enter never approves: in a text
+ * input it only saves that answer, and on a button it just activates that button.
+ */
+export function gateKeyAction(key: string, mods: { ctrl: boolean; meta: boolean }, ready: boolean): "approve" | "none" {
+  return key === "Enter" && (mods.ctrl || mods.meta) && ready ? "approve" : "none";
+}
+
 /** Every required field the prompt asked for is set (and not Unvetted). */
 export const gateComplete = (missing: EditField[], values: EditValues) => missing.every((field) => !isMissing(field.name, values[field.name]));
 

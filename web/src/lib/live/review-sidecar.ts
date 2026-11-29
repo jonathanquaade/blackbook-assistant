@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { bundleDir, repoRoot } from "./paths";
 import type { ManifestItem } from "./projection";
+import { EDITABLE } from "./review-schema";
 
 /**
  * Per-entry facts the Review page needs that Notion does not hold: the work captions from
@@ -49,13 +50,13 @@ export function slimManifest(raw: unknown): ManifestItem[] {
     });
 }
 
-/** Unsure means `unsure` is a non-empty string, or `confidence` is a number below 0.9. Nothing else is kept. */
+/** Unsure means `unsure` is a non-empty string, or `confidence` is a number below 0.9. Only editable schema fields can be flagged: never Notes, Email, Day Rate or machinery. */
 export function slimUnsure(raw: unknown): UnsureField[] {
   const fields = raw && typeof raw === "object" ? (raw as { fields?: unknown }).fields : null;
   if (!fields || typeof fields !== "object") return [];
   const out: UnsureField[] = [];
   for (const [field, value] of Object.entries(fields as Record<string, unknown>)) {
-    if (!value || typeof value !== "object") continue;
+    if (!(EDITABLE as readonly string[]).includes(field) || !value || typeof value !== "object") continue;
     const { unsure, confidence } = value as { unsure?: unknown; confidence?: unknown };
     const reason = typeof unsure === "string" && unsure.trim() ? unsure.trim().slice(0, 400) : null;
     const score = typeof confidence === "number" && Number.isFinite(confidence) ? confidence : null;

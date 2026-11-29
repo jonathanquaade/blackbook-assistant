@@ -4118,3 +4118,40 @@ main {
   display: grid;
   gap: 4px;
 }
+.gate-section ol {
+  list-style: decimal;
+}
+.gate-answer-row,
+.gate-label-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gate-label-row {
+  justify-content: space-between;
+}
+.gate-answer-row .answer-input {
+  flex: 1;
+}
+.gate-answer-row .text-button,
+.gate-label-row .text-button {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--accent-text);
+}
+.gate-section ol {
+  list-style: none;
+  padding-left: 0;
+  counter-reset: gate-q;
+}
+.gate-section ol > li {
+  counter-increment: gate-q;
+  position: relative;
+  padding-left: 22px;
+}
+.gate-section ol > li::before {
+  content: counter(gate-q) ".";
+  position: absolute;
+  left: 0;
+  color: var(--muted);
+}

@@ -268,3 +268,33 @@ test("a question naming two fields gets an editor for each, in the order named",
   assert.deepEqual(questionFields("Familiarity and rating?", schema).map((f) => f.name), ["Familiarity", "Rating"]);
   assert.deepEqual(questionFields("Is Worked with at Acme?", schema), [], "no partial matches");
 });
+
+test("Enter never approves while questions or unsure fields remain; only Cmd/Ctrl+Enter on a ready form does", async () => {
+  const { gateKeyAction } = await import("./review-approve");
+  const sidecar = { verdict: null, manifest: [], unsure: [{ field: "Capabilities", reason: "unsure", confidence: 0.5 }] };
+  const entry = projectReviewEntry(page(full, "1. Capabilities? 2. Where did you meet?"), sidecar, {}).entry;
+  const attempt = approveAttempt(schema, entry);
+  assert.ok(attempt.kind === "prompt" && attempt.questions.length === 2 && attempt.unsure.length === 1, "questions and an unsure field remain");
+  const none = { ctrl: false, meta: false };
+  assert.equal(gateKeyAction("Enter", none, true), "none", "bare Enter never approves, even when the required fields are set");
+  assert.equal(gateKeyAction("Enter", none, false), "none");
+  assert.equal(gateKeyAction("Enter", { ctrl: true, meta: false }, false), "none", "required fields still gate the shortcut");
+  assert.equal(gateKeyAction("Enter", { ctrl: true, meta: false }, true), "approve");
+  assert.equal(gateKeyAction("Enter", { ctrl: false, meta: true }, true), "approve");
+  assert.equal(gateKeyAction("a", { ctrl: true, meta: false }, true), "none");
+});
+
+test("unsure flags are limited to editable schema fields, never Notes, Email or Day Rate", async () => {
+  const { slimUnsure } = await import("./live/review-sidecar");
+  const out = slimUnsure({
+    fields: {
+      Notes: { unsure: "private note" },
+      Email: { confidence: 0.1 },
+      "Day Rate": { unsure: "guess" },
+      Images: { confidence: 0.2 },
+      "Entry Status": { unsure: "x" },
+      Rating: { unsure: "his field, allowed" },
+    },
+  });
+  assert.deepEqual(out.map((item) => item.field), ["Rating"]);
+});

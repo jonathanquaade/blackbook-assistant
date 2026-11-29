@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
 import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
-import { approveAttempt, approvePrompt, canApprove, gateComplete, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
+import { approveAttempt, approvePrompt, canApprove, gateComplete, gateKeyAction, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
 import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, type QueueState } from "@/lib/review-queue";
@@ -409,9 +409,12 @@ function LiveEntry({
     );
   }
   /** One-tap editor for a field in the prompt, current value preselected. */
-  const gateEditor = (f: EditField) => {
+  const gateEditor = (f: EditField, onTouch?: () => void) => {
     const current = gateValues[f.name] ?? entryValue(entry, f.name);
-    const set = (next: string | string[] | null) => setGateValues({ ...gateValues, [f.name]: next });
+    const set = (next: string | string[] | null) => {
+      setGateValues({ ...gateValues, [f.name]: next });
+      onTouch?.();
+    };
     if (f.kind === "segmented")
       return (
         <div className="segmented" role="group" aria-label={f.name}>
@@ -432,15 +435,20 @@ function LiveEntry({
           ))}
         </div>
       );
-    return control(f, gateValues, setGateValues);
+    return control(f, gateValues, (next) => {
+      setGateValues(next);
+      onTouch?.();
+    });
   };
   const gateReady = gate ? gateComplete(gate.missing, gateValues) : false;
   const valueText = (f: EditField) => {
     const value = gateValues[f.name] ?? entryValue(entry, f.name);
     return Array.isArray(value) ? value.join(", ") : (value ?? "");
   };
-  const questionDone = (q: PromptQuestion) => Boolean(qText[q.index]?.trim()) || qDone.includes(q.index) || q.fields.some((f) => f.name in gateValues);
-  const unsureDone = (u: PromptUnsure) => uDone.includes(u.field.name) || u.field.name in gateValues;
+  const markQuestion = (index: number) => setQDone((done) => (done.includes(index) ? done : [...done, index]));
+  const markUnsure = (field: string) => setUDone((done) => (done.includes(field) ? done : [...done, field]));
+  const questionDone = (q: PromptQuestion) => Boolean(qText[q.index]?.trim()) || qDone.includes(q.index);
+  const unsureDone = (u: PromptUnsure) => uDone.includes(u.field.name);
   const inlineNames = new Set([...(gate?.questions ?? []).flatMap((q) => q.fields.map((f) => f.name)), ...(gate?.unsure ?? []).map((u) => u.field.name)].filter((name): name is string => Boolean(name)));
   const unansweredCount = gate ? gate.questions.filter((q) => !questionDone(q)).length : 0;
   const toCheckCount = gate ? gate.unsure.filter((u) => !unsureDone(u)).length : 0;
@@ -655,10 +663,7 @@ function LiveEntry({
         {gate && (
           <form
             className="add-form gate-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              confirmGate();
-            }}
+            onSubmit={(event) => event.preventDefault()}
             onKeyDown={(event) => {
               const target = event.target as HTMLElement;
               if (/^[1-5]$/.test(event.key) && !["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) {
@@ -667,9 +672,10 @@ function LiveEntry({
                   event.preventDefault();
                   setGateValues({ ...gateValues, Rating: event.key });
                 }
-              } else if (event.key === "Enter" && target.tagName !== "TEXTAREA") {
-                event.preventDefault();
-                confirmGate();
+              } else if (event.key === "Enter") {
+                // Enter in a text input saves that answer only; on a button it activates that button.
+                if (gateKeyAction(event.key, { ctrl: event.ctrlKey, meta: event.metaKey }, gateReady) === "approve") confirmGate();
+                if (target.tagName === "INPUT") event.preventDefault();
               }
             }}
           >
@@ -683,17 +689,17 @@ function LiveEntry({
                       {q.fields.map((f) => (
                         <div className="gate-inline" key={f.name}>
                           {q.fields.length > 1 && <span className="gate-label">{f.name}</span>}
-                          {gateEditor(f)}
+                          {gateEditor(f, () => markQuestion(q.index))}
                         </div>
                       ))}
-                      {q.fields.length > 0 && (
-                        <>
+                      <div className="gate-answer-row">
+                        <input className="answer-input wide" aria-label={`Answer to question ${q.index + 1}`} placeholder="Answer" value={qText[q.index] ?? ""} maxLength={1000} onChange={(event) => setQText({ ...qText, [q.index]: event.target.value })} />
+                        {q.fields.length > 0 && (
                           <button type="button" className="text-button" aria-pressed={qDone.includes(q.index)} onClick={() => setQDone(qDone.includes(q.index) ? qDone.filter((i) => i !== q.index) : [...qDone, q.index])}>
-                            {questionDone(q) ? "Confirmed" : "Confirm"}
+                            {questionDone(q) ? "Confirmed ✓" : "Confirm"}
                           </button>
-                        </>
-                      )}
-                      <input className="answer-input wide" aria-label={`Answer to question ${q.index + 1}`} placeholder="Answer" value={qText[q.index] ?? ""} maxLength={1000} onChange={(event) => setQText({ ...qText, [q.index]: event.target.value })} />
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ol>
@@ -704,14 +710,18 @@ function LiveEntry({
                 <h3>Check these</h3>
                 {gate.unsure.map((u) => (
                   <div className="gate-field" key={u.field.name}>
+                    <div className="gate-label-row">
                     <span className="gate-label">
-                      {u.field.name}: <span className="gate-current">{valueText(u.field) || "empty"}</span>
-                    </span>
+                        {u.field.name}: <span className="gate-current">{valueText(u.field) || "empty"}</span>
+                      </span>
+                      {valueText(u.field) && (
+                        <button type="button" className="text-button" aria-pressed={unsureDone(u)} onClick={() => setUDone(uDone.includes(u.field.name) ? uDone.filter((n) => n !== u.field.name) : [...uDone, u.field.name])}>
+                          {unsureDone(u) ? "Looks right ✓" : "Looks right"}
+                        </button>
+                      )}
+                    </div>
                     {u.reason && <p className="gate-question">{u.reason}</p>}
-                    {gateEditor(u.field)}
-                    <button type="button" className="text-button" aria-pressed={unsureDone(u)} onClick={() => setUDone(uDone.includes(u.field.name) ? uDone.filter((n) => n !== u.field.name) : [...uDone, u.field.name])}>
-                      {unsureDone(u) ? "Looks right ✓" : "Looks right"}
-                    </button>
+                    {gateEditor(u.field, () => markUnsure(u.field.name))}
                   </div>
                 ))}
               </section>
@@ -746,7 +756,7 @@ function LiveEntry({
               <button type="button" className="button secondary" onClick={() => setGate(null)}>
                 Cancel
               </button>
-              <button type="submit" className="button primary" disabled={!gateReady}>
+              <button type="button" className="button primary" disabled={!gateReady} onClick={confirmGate}>
                 Approve
               </button>
             </div>
