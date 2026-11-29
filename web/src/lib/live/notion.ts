@@ -85,6 +85,13 @@ export async function queryNeedsReviewPages() {
   return pages;
 }
 
+/** The database schema (property names, types and select options). Read-only; carries no page data. */
+export const retrieveDatabase = () =>
+  notion<{ properties: Record<string, { type: string; select?: { options?: { name: string }[] }; multi_select?: { options?: { name: string }[] } }> }>(
+    `databases/${databaseId()}`,
+    { method: "GET" },
+  );
+
 export const retrievePage = (id: string) => notion<NotionPage>(`pages/${id}`, { method: "GET" });
 
 export function pageTitle(page: NotionPage) {

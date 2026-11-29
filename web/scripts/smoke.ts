@@ -148,7 +148,7 @@ async function main() {
     const reviewHtml = await review.text();
     check(review.status === 200, `/review with credentials returns 200 (${review.status})`);
     check(!reviewHtml.includes("This page couldn"), "/review does not render the error page");
-    for (const api of ["/api/review", "/api/review-media?page=00000000-0000-0000-0000-000000000001&file=a.jpg"]) {
+    for (const api of ["/api/review", "/api/review/schema", "/api/review-media?page=00000000-0000-0000-0000-000000000001&file=a.jpg"]) {
       const denied = await fetch(`${base}${api}`, { redirect: "manual" });
       check(denied.status === 401, `${api.split("?")[0]} without credentials is refused (${denied.status})`);
       const open = await fetch(`${base}${api}`, { headers: { authorization: auth }, redirect: "manual" });

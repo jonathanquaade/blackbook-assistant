@@ -1,46 +1,46 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, MapPin, RotateCcw, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
+import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
+import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, type QueueState } from "@/lib/review-queue";
+import { Modal } from "./modal";
 
-type Action = "approve" | "request-changes" | "reject";
-interface Draft {
-  action?: Action;
-  note: string;
-  at: string;
-}
-const KEY = "blackbook.shadow-review.v1";
-const LABEL: Record<Action, string> = { approve: "Approve", "request-changes": "Request changes", reject: "Decline" };
+const KEY = "blackbook.shadow-review.v2";
+const LABEL: Record<Action, string> = { approve: "Approved", "request-changes": "Changes requested", reject: "Rejected" };
 
-/** Local drafts only: browser storage, never sent anywhere. */
+/** Local decisions only: browser storage, never sent anywhere. */
 const listeners = new Set<() => void>();
-const readDrafts = (): string => {
+const readRaw = (): string => {
   try {
-    return localStorage.getItem(KEY) ?? "{}";
+    return localStorage.getItem(KEY) ?? "";
   } catch {
-    return "{}";
+    return "";
   }
 };
-function useDrafts() {
+let memory: string | null = null;
+function useQueue() {
   const raw = useSyncExternalStore(
     (notify) => {
       listeners.add(notify);
       return () => void listeners.delete(notify);
     },
-    readDrafts,
-    () => "{}",
+    () => memory ?? readRaw(),
+    () => "",
   );
-  const drafts = JSON.parse(raw) as Record<string, Draft>;
-  const save = useCallback((id: string, draft: Draft) => {
+  const state = useMemo(() => parseQueue(raw), [raw]);
+  const update = useCallback((change: (current: QueueState) => QueueState) => {
+    const next = JSON.stringify(change(parseQueue(memory ?? readRaw())));
+    memory = next;
     try {
-      localStorage.setItem(KEY, JSON.stringify({ ...(JSON.parse(readDrafts()) as Record<string, Draft>), [id]: draft }));
+      localStorage.setItem(KEY, next);
     } catch {
-      // Storage unavailable: the draft is simply not kept.
+      // Storage unavailable: decisions live for this tab only.
     }
     listeners.forEach((notify) => notify());
   }, []);
-  return { drafts, save };
+  return { state, update };
 }
 
 const mediaUrl = (id: string, file: string) => `/api/review-media?page=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`;
@@ -59,8 +59,9 @@ export function LiveReview() {
   const [index, setIndex] = useState(0);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [schema, setSchema] = useState<EditField[]>([]);
   const busy = useRef(false);
-  const { drafts, save } = useDrafts();
+  const { state, update } = useQueue();
 
   const loadMore = useCallback(async (offset: number) => {
     if (busy.current) return;
@@ -89,7 +90,33 @@ export function LiveReview() {
     if (nextOffset !== null && index >= entries.length - 3) void loadMore(nextOffset);
   }, [index, entries.length, nextOffset, loadMore]);
 
+  useEffect(() => {
+    // The edit field set and options come from the Notion schema; without it Edit is simply not offered.
+    fetch("/api/review/schema", { cache: "no-store" })
+      .then((response) => (response.ok ? (response.json() as Promise<{ fields: EditField[] }>) : null))
+      .then((data) => data && setSchema(data.fields))
+      .catch(() => undefined);
+  }, []);
+
   const entry = entries[index];
+  const ids = useMemo(() => entries.map((item) => item.id), [entries]);
+  const last = state.history.at(-1);
+  const lastEntry = last ? entries.find((item) => item.id === last) : undefined;
+
+  function onDecide(action: Action, note: string) {
+    if (!entry) return;
+    update((current) => decide(current, entry.id, action, note));
+    setIndex(advance(ids, index, { ...state.decisions, [entry.id]: { action, note, at: "" } }));
+  }
+  function onUndo() {
+    const result = undo(state);
+    if (!result.id) return;
+    update((current) => undo(current).state);
+    const back = ids.indexOf(result.id);
+    if (back >= 0) setIndex(back);
+  }
+  const decided = entry ? state.decisions[entry.id] : undefined;
+
   return (
     <div className="review-page page-enter">
       <div className="review-heading">
@@ -113,9 +140,28 @@ export function LiveReview() {
             <ArrowRight size={15} />
           </button>
         </div>
+        <div className="undo-bar">
+          {lastEntry && state.history.length > 0 && (
+            <span>
+              {LABEL[state.decisions[lastEntry.id]?.action ?? "approve"]}: {lastEntry.name}
+            </span>
+          )}
+          <button className="button small secondary" disabled={state.history.length === 0} onClick={onUndo}>
+            <Undo2 size={13} /> Undo
+          </button>
+        </div>
       </div>
       {entry ? (
-        <LiveEntry key={entry.id} entry={entry} draft={drafts[entry.id]} onSave={(draft) => save(entry.id, draft)} />
+        <LiveEntry
+          key={entry.id}
+          entry={entry}
+          schema={schema}
+          edits={state.edits[entry.id]}
+          decided={decided ? `${LABEL[decided.action]} (would set ${WOULD_SET[decided.action]})` : null}
+          onSaveEdits={(edits) => update((current) => saveEdits(current, entry.id, edits))}
+          onDecide={onDecide}
+          onMove={(delta) => setIndex((current) => Math.max(0, Math.min(entries.length - 1, current + delta)))}
+        />
       ) : (
         !loading &&
         !error && (
@@ -145,102 +191,153 @@ function Photo({ id, item, large }: { id: string; item: ReviewWorkItem; large?: 
   );
 }
 
-function Fact({ label, value }: { label: string; value: string | null }) {
-  return value ? (
-    <div>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
-  ) : null;
+const dash = <span className="quiet">–</span>;
+
+/** "1. Rating? 2. Familiarity?" or one per line, as a short list. */
+export function questionList(value: string): string[] {
+  const numbered = value.match(/\d+[.)]\s[\s\S]*?(?=\s\d+[.)]\s|$)/g);
+  const parts = numbered && numbered.length > 0 ? numbered : value.split(/\n+/);
+  return parts.map((part) => part.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean);
 }
 
-function LiveEntry({ entry, draft, onSave }: { entry: ReviewEntry; draft?: Draft; onSave: (draft: Draft) => void }) {
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="panel-row">
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function LiveEntry({
+  entry: original,
+  schema,
+  edits,
+  decided,
+  onSaveEdits,
+  onDecide,
+  onMove,
+}: {
+  entry: ReviewEntry;
+  schema: EditField[];
+  edits?: EditValues;
+  decided: string | null;
+  onSaveEdits: (edits: EditValues) => void;
+  onDecide: (action: Action, note: string) => void;
+  onMove: (delta: number) => void;
+}) {
+  const entry = mergeEdits(original, edits);
   const [at, setAt] = useState(0);
-  const [note, setNote] = useState(draft?.note ?? "");
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<EditValues>({});
+  const [asking, setAsking] = useState<Action | null>(null);
+  const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const item = entry.items[at];
-  const links = [
-    ["Website", entry.website],
-    ["Instagram", entry.instagram],
-    ["LinkedIn", entry.linkedin],
-  ].filter((link): link is [string, string] => Boolean(link[1]));
   const worksAt = entry.employer ?? entry.employerHost;
+  const field = (name: string) => schema.find((candidate) => candidate.name === name || (name === "Country" && candidate.name === "Location"));
+  const fieldValue = (name: string) => (draft[field(name)?.name ?? name] ?? entryValue(entry, field(name)?.name ?? name)) as string | string[] | null;
+  const questions = questionList(entry.openQuestions);
 
-  function decide(action: Action) {
-    if (action !== "approve" && !note.trim()) {
-      setError(action === "reject" ? "Add a reason for declining this entry." : "Add what needs to change.");
+  function startEdit() {
+    setDraft({});
+    setEditing(true);
+  }
+  function save() {
+    const merged = { ...(edits ?? {}), ...draft };
+    onSaveEdits(editPayload(schema, original, merged));
+    setEditing(false);
+  }
+  function choose(action: Action) {
+    if (editing) return;
+    setError("");
+    if (action === "approve") onDecide("approve", "");
+    else {
+      setNote("");
+      setAsking(action);
+    }
+  }
+  function submitNote() {
+    if (asking === "request-changes" && !note.trim()) {
+      setError("Say what is wrong.");
       return;
     }
-    setError("");
-    onSave({ action, note, at: new Date().toISOString() });
+    if (asking) onDecide(asking, note);
+    setAsking(null);
   }
 
-  return (
-    <article className="review-card">
-      <div className="review-info">
-        <div className="review-info-top">
-          <span className={`readiness ${entry.reviewerVerdict === "pass" ? "ready" : "needs-check"}`}>
-            {entry.reviewerVerdict === "pass" ? "Reviewer: pass" : entry.reviewerVerdict ? `Reviewer: ${entry.reviewerVerdict}` : "No reviewer report"}
-          </span>
-        </div>
-        <h2>{entry.name}</h2>
-        <p className="review-role">{[entry.type, worksAt ? `at ${worksAt}` : null].filter(Boolean).join(" · ")}</p>
-        <span className="location">
-          <MapPin size={12} />
-          {entry.countries.join(", ") || "Country unknown"}
-          <span>·</span>
-          {entry.workStatus}
-          {entry.size && (
-            <>
-              <span>·</span>
-              Size {entry.size}
-            </>
-          )}
-        </span>
-        <div className="tag-list">
-          {entry.capabilities.map((capability) => (
-            <span className="tag" key={capability}>
-              {capability}
-            </span>
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
+      if (asking || document.querySelector('[role="dialog"]')) return;
+      const key = event.key.toLowerCase();
+      if (key === "a") choose("approve");
+      else if (key === "r") choose("request-changes");
+      else if (key === "x") choose("reject");
+      else if (key === "e" && schema.length > 0 && !editing) startEdit();
+      else if (key === "arrowleft" && !editing) onMove(-1);
+      else if (key === "arrowright" && !editing) onMove(1);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  function control(f: EditField) {
+    const value = fieldValue(f.name);
+    const set = (next: string | string[] | null) => setDraft({ ...draft, [f.name]: next });
+    if (f.kind === "segmented")
+      return (
+        <div className="segmented" role="group" aria-label={f.name}>
+          {f.options.map((option) => (
+            <button key={option} type="button" aria-pressed={value === option} className={value === option ? "on" : ""} onClick={() => set(value === option ? null : option)}>
+              {option}
+            </button>
           ))}
         </div>
-        {entry.aiNotes && <p className="review-bio">{entry.aiNotes}</p>}
-        <dl className="review-facts">
-          <Fact label="Autonomy" value={entry.autonomy} />
-          <Fact label="Rating" value={entry.rating} />
-          <Fact label="Familiarity" value={entry.familiarity} />
-          <Fact label="Worked together" value={entry.workedTogether} />
-          <Fact label="Work with?" value={entry.workWith} />
-          <Fact label="Source" value={entry.source || null} />
-        </dl>
-        {links.length > 0 && (
-          <p className="review-links">
-            {links.map(([label, href]) => (
-              <a key={label} href={href} target="_blank" rel="noopener noreferrer">
-                {label} <ExternalLink size={11} />
-              </a>
-            ))}
-          </p>
-        )}
-        {entry.openQuestions && (
-          <div className="review-question">
-            <span className="eyebrow">Open questions</span>
-            <p>{entry.openQuestions}</p>
-          </div>
-        )}
-        <label htmlFor="review-feedback" className="feedback-label">
-          Note <span>Required to decline or request changes</span>
-        </label>
-        <textarea id="review-feedback" rows={3} value={note} maxLength={3000} onChange={(event) => { setNote(event.target.value); setError(""); }} placeholder="Note" />
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        {draft?.action && (
-          <p className="fine-print">{`Draft: ${LABEL[draft.action]}, ${new Date(draft.at).toLocaleString()}`}</p>
-        )}
-      </div>
+      );
+    if (f.kind === "multi") {
+      const chosen = Array.isArray(value) ? value : [];
+      return (
+        <div className="chip-picker" role="group" aria-label={f.name}>
+          {f.options.map((option) => (
+            <button key={option} type="button" aria-pressed={chosen.includes(option)} className={chosen.includes(option) ? "on" : ""} onClick={() => set(chosen.includes(option) ? chosen.filter((c) => c !== option) : [...chosen, option])}>
+              {option}
+            </button>
+          ))}
+        </div>
+      );
+    }
+    if (f.kind === "url")
+      return <input type="url" aria-label={f.name} value={typeof value === "string" ? value : ""} placeholder="https://" onChange={(event) => set(event.target.value)} />;
+    return (
+      <select aria-label={f.name} value={typeof value === "string" ? value : ""} onChange={(event) => set(event.target.value || null)}>
+        <option value="">–</option>
+        {f.options.map((option) => (
+          <option key={option}>{option}</option>
+        ))}
+      </select>
+    );
+  }
+  const show = (name: string, label: string, view: React.ReactNode) => {
+    const f = field(name);
+    return <Row label={label}>{editing && f ? control(f) : view}</Row>;
+  };
+  const text = (value: string | null | undefined) => (value ? value : dash);
+  const link = (value: string | null) =>
+    value ? (
+      <a href={value} target="_blank" rel="noopener noreferrer">
+        {hostOf(value)} <ExternalLink size={11} />
+      </a>
+    ) : (
+      dash
+    );
+
+  return (
+    <article className="review-card review-v2">
       <div className="review-work">
         <div className="work-stage">
           {item ? <Photo key={item.file} id={entry.id} item={item} large /> : <div className="artwork art-missing" role="img" aria-label="No work captured"><ImageOff size={25} /><span>No work captured yet</span></div>}
@@ -289,21 +386,117 @@ function LiveEntry({ entry, draft, onSave }: { entry: ReviewEntry; draft?: Draft
         )}
         <div className="review-action-rail">
           <div className="decision-buttons">
-            <button className="decision-button decline" onClick={() => decide("reject")}>
+            <button className="decision-button decline" disabled={editing} title="Reject (X)" onClick={() => choose("reject")}>
               <X size={18} />
-              <span>Decline</span>
+              <span>Reject</span>
             </button>
-            <button className="decision-button changes" onClick={() => decide("request-changes")}>
+            <button className="decision-button changes" disabled={editing} title="Request changes (R)" onClick={() => choose("request-changes")}>
               <RotateCcw size={17} />
               <span>Request changes</span>
             </button>
-            <button className="decision-button approve" onClick={() => decide("approve")}>
+            <button className="decision-button approve" disabled={editing} title="Approve (A)" onClick={() => choose("approve")}>
               <Check size={19} />
               <span>Approve</span>
             </button>
           </div>
+          {editing && <p>Save or cancel your edits first.</p>}
         </div>
       </div>
+      <aside className="review-side" aria-label="Entry facts">
+        <div className="side-top">
+          <div>
+            <h2>{entry.name}</h2>
+            <span className={`readiness ${entry.reviewerVerdict === "pass" ? "ready" : "needs-check"}`}>
+              {entry.reviewerVerdict === "pass" ? "Reviewer: pass" : entry.reviewerVerdict ? `Reviewer: ${entry.reviewerVerdict}` : "No reviewer report"}
+            </span>
+            {decided && <span className="quiet"> {decided}</span>}
+          </div>
+          {schema.length > 0 &&
+            (editing ? (
+              <div className="side-actions">
+                <button className="button small secondary" onClick={() => setEditing(false)}>
+                  Cancel
+                </button>
+                <button className="button small primary" onClick={save}>
+                  Save
+                </button>
+              </div>
+            ) : (
+              <button className="button small secondary" title="Edit (E)" onClick={startEdit}>
+                Edit
+              </button>
+            ))}
+        </div>
+        <dl className="panel-rows">
+          {show("Type", "Type", text(entry.type))}
+          {show("Capabilities", "Capabilities", entry.capabilities.length ? <span className="tag-list">{entry.capabilities.map((c) => <span className="tag" key={c}>{c}</span>)}</span> : dash)}
+          {show("Country", "Country", text(entry.countries.join(", ")))}
+          {show("Size", "Size", text(entry.size))}
+          {show("Work Status", "Work status", text(entry.workStatus))}
+          <Row label="Works at">{text(worksAt)}</Row>
+          {show("Autonomy", "Autonomy", text(entry.autonomy))}
+        </dl>
+        <dl className="panel-rows">
+          {show("Rating", "Rating", text(entry.rating))}
+          {show("Familiarity", "Familiarity", text(entry.familiarity))}
+          {show("Worked Together", "Worked together", text(entry.workedTogether))}
+          {show("Work With?", "Work with?", text(entry.workWith))}
+        </dl>
+        <dl className="panel-rows">
+          {show("Website", "Website", link(entry.website))}
+          {show("Instagram", "Instagram", link(entry.instagram))}
+          {show("LinkedIn", "LinkedIn", link(entry.linkedin))}
+        </dl>
+        <div className="panel-questions">
+          <h3>Open questions</h3>
+          {questions.length > 0 ? (
+            <ol>
+              {questions.map((question, i) => (
+                <li key={i}>{question}</li>
+              ))}
+            </ol>
+          ) : (
+            dash
+          )}
+        </div>
+        {entry.aiNotes && (
+          <details className="panel-notes">
+            <summary>AI notes</summary>
+            <p>{entry.aiNotes}</p>
+          </details>
+        )}
+      </aside>
+      <Modal
+        open={asking !== null}
+        onOpenChange={(open) => {
+          if (!open) setAsking(null);
+        }}
+        title={asking === "request-changes" ? "Request changes" : "Reject"}
+      >
+        <form
+          className="add-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitNote();
+          }}
+        >
+          <label htmlFor="decision-note">{asking === "request-changes" ? "What’s wrong?" : "Why reject?"}{asking === "reject" && <span> Optional</span>}</label>
+          <textarea id="decision-note" rows={4} autoFocus maxLength={3000} value={note} onChange={(event) => { setNote(event.target.value); setError(""); }} />
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="form-actions">
+            <button type="button" className="button secondary" onClick={() => setAsking(null)}>
+              Cancel
+            </button>
+            <button type="submit" className="button primary">
+              {asking === "request-changes" ? "Request changes" : "Reject"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </article>
   );
 }
