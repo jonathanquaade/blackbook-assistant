@@ -24,10 +24,10 @@ Marking these three **Sensitive** is fine and recommended: the preview workflow 
 
 GitHub repository secrets (Settings, Secrets and variables, Actions):
 
-- `VERCEL_TOKEN`: vercel.com/account/tokens, create a token scoped to the team. Preview deploys skip cleanly while it is unset.
+- `VERCEL_TOKEN`: vercel.com/account/tokens, create a token scoped to the team. Preview and production deploys skip cleanly while it is unset.
 - `VERCEL_ORG_ID`: the team id (`team_K6xyLljJE5ySUnsVdYU64LFZ`; Team Settings, General).
 - `VERCEL_PROJECT_ID`: `prj_oez3KUTls3SBkQT5srTMMvrivzDV` (Project Settings, General).
-- `VERCEL_DEPLOY_HOOK`: Project Settings, Git, Deploy Hooks, create a hook on `main`, paste its URL. The hourly workflow `vercel-redeploy.yml` posts to it (also runnable by hand) and skips cleanly if the secret is absent.
+- Production redeploy: the hourly workflow `vercel-redeploy.yml` runs `vercel deploy --prod` from main with the three secrets above (also runnable by hand), so Vercel builds remotely and the live index stays fresh between commits. It skips cleanly if they are absent, and a failed build fails the job and leaves the previous production deploy live.
 
 Preview deploys: pushing a `claude/**` or `devin/**` branch runs `.github/workflows/vercel-preview.yml`, which runs `vercel deploy` from the repository root (no `--prebuilt`, no local build, no environment pull) so the build happens on Vercel with the real Preview environment, because the Git integration refuses commits not authored by the team owner. The root `.vercelignore` limits the upload to `web/` source and `assets/*/manifest.json`; backups, state, scripts, images and env files are never uploaded. The job summary shows the URL and the build's "Index built" or "Index build skipped" line (from `vercel inspect --logs`), and a pull request gets a comment with the URL. Vercel Deployment Protection may add its own login in front of the app's password.
 
