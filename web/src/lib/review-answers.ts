@@ -1,5 +1,3 @@
-import type { EditField } from "./live/review-schema";
-
 /** A person Jonathan could be referring to: a Review queue entry or an index result. */
 export interface Person {
   id: string;
@@ -25,20 +23,4 @@ export function matchPeople(text: string, people: Person[], selfId?: string): Pe
 /** Capitalised two or three word sequences, the likely names to look up in the index. */
 export function candidateNames(text: string): string[] {
   return [...new Set(text.match(/\p{Lu}[\p{L}'’-]+(?: \p{Lu}[\p{L}'’-]+){1,2}/gu) ?? [])].slice(0, 3);
-}
-
-const FIELD_HINTS: [string, RegExp][] = [
-  ["Rating", /\brating\b/i],
-  ["Familiarity", /\bfamiliarity\b/i],
-  ["Worked Together", /\bworked together\b/i],
-  ["Work With?", /\bwork with\b/i],
-];
-
-/** The schema field an open question names (first match), so its options can be offered as pills. */
-export function questionField(question: string, schema: EditField[]): EditField | null {
-  for (const [name, pattern] of FIELD_HINTS) {
-    const field = schema.find((candidate) => candidate.name === name && candidate.kind !== "multi" && candidate.kind !== "url");
-    if (field && pattern.test(question)) return field;
-  }
-  return null;
 }

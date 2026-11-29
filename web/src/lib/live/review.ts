@@ -41,6 +41,8 @@ export interface ReviewEntry {
   workWith: string | null;
   /** The reviewer's verdict word from state/review-feedback, or null when there is no report. */
   reviewerVerdict: string | null;
+  /** Fields the agent flagged unsure or below 0.9 confidence, with its reason. */
+  unsure: { field: string; reason: string | null; confidence: number | null }[];
   lastEdited: string;
   items: ReviewWorkItem[];
   embeds: ReviewEmbed[];
@@ -123,6 +125,7 @@ export function projectReviewEntry(
     workedTogether: select(prop(page, "Worked Together")),
     workWith: select(prop(page, "Work With?")),
     reviewerVerdict: sidecar.verdict,
+    unsure: sidecar.unsure ?? [],
     lastEdited: page.last_edited_time,
     items,
     embeds,

@@ -3,7 +3,7 @@ import test from "node:test";
 import type { NotionPage } from "./live/projection";
 import { projectReviewEntry } from "./live/review";
 import { buildEditSchema, editPayload, mergeEdits, orderOptions } from "./live/review-schema";
-import { approveAttempt, approveWith, assignQuestions, gateComplete, isMissing, questionList } from "./review-approve";
+import { approveAttempt, approvePrompt, approveWith, assignQuestions, gateComplete, isMissing, questionList } from "./review-approve";
 import { decide, emptyQueue } from "./review-queue";
 
 const sel = (...names: string[]) => ({ type: "select", select: { options: names.map((name) => ({ name })) } });
@@ -79,7 +79,7 @@ test("confirming records Approve with the filled values; cancel records nothing"
   assert.deepEqual(state.history, [entry.id]);
   // Cancel never calls approveWith or decide: the queue is exactly what it was.
   assert.deepEqual(decide(emptyQueue, "other", "reject", "x").history, ["other"]);
-  assert.deepEqual(emptyQueue, { decisions: {}, answers: {}, know: {}, history: [], edits: {} });
+  assert.deepEqual(emptyQueue, { decisions: {}, answers: {}, confirmed: {}, know: {}, history: [], edits: {} });
 });
 
 test("each open question appears once, under the first missing field it names, with whole-name matching", () => {
@@ -135,10 +135,10 @@ test("Review keeps empty Type and Work Status as null and offers them as optiona
 
 test("answering a field question with a pill sets the field and clears it from the approve gate", async () => {
   const { answerQuestion } = await import("./review-queue");
-  const { questionField } = await import("./review-answers");
+  const { questionFields } = await import("./review-approve");
   const entry = entryOf(page(full));
   const bare = entryOf(page());
-  const field = questionField("Familiarity?", schema);
+  const field = questionFields("Familiarity?", schema)[0];
   assert.equal(field?.name, "Familiarity");
   let state = answerQuestion(emptyQueue, bare.id, 0, "Familiarity?", "Know them well", { field: "Familiarity", value: "Know them well" }, "2026-11-30T00:00:00Z");
   assert.deepEqual(state.answers[bare.id]["0"], { entryId: bare.id, questionIndex: 0, question: "Familiarity?", answer: "Know them well", fieldSet: { field: "Familiarity", value: "Know them well" }, at: "2026-11-30T00:00:00Z" });
@@ -178,4 +178,93 @@ test("the name-match chip only matches real entries", async () => {
   assert.deepEqual(matchPeople("Jennifer Whitworth said hi", people, "me"), [], "never links an entry to itself");
   assert.deepEqual(matchPeople("through someone nobody has heard of", people), []);
   assert.deepEqual(candidateNames("I know them through Alice Sherwin and Bob Ng"), ["Alice Sherwin", "Bob Ng"]);
+});
+
+test("the prompt opens for unanswered questions even when every required field is set", () => {
+  const withQuestions = projectReviewEntry(page(full, "1. Capabilities? I think this is web design but I am unsure 2. Rating?"), { verdict: null, manifest: [] }, {}).entry;
+  const attempt = approveAttempt(schema, withQuestions);
+  assert.ok(attempt.kind === "prompt");
+  if (attempt.kind === "prompt") {
+    assert.equal(attempt.missing.length, 0, "all required fields are set");
+    assert.deepEqual(attempt.questions.map((q) => q.index), [0, 1]);
+    assert.deepEqual(attempt.questions[0].fields.map((f) => f.name), ["Capabilities"], "a question naming a schema field gets that field's editor");
+    assert.deepEqual(attempt.questions[1].fields.map((f) => f.name), ["Rating"]);
+    assert.ok(gateComplete(attempt.missing, {}), "questions never block approval");
+  }
+  // Answered questions no longer open it.
+  assert.equal(approveAttempt(schema, withQuestions, undefined, { answers: { "0": {}, "1": {} } }).kind, "approve");
+});
+
+test("an unsure field appears with its reason and the agent's confidence", () => {
+  const sidecar = { verdict: null, manifest: [], unsure: [{ field: "Capabilities", reason: "I think this is web design but I'm unsure", confidence: 0.6 }, { field: "Nope", reason: "not in the schema", confidence: null }] };
+  const entry = projectReviewEntry(page(full), sidecar, {}).entry;
+  const attempt = approveAttempt(schema, entry);
+  assert.ok(attempt.kind === "prompt");
+  if (attempt.kind === "prompt") {
+    assert.deepEqual(attempt.unsure.map((u) => [u.field.name, u.reason, u.confidence]), [["Capabilities", "I think this is web design but I'm unsure", 0.6]]);
+    assert.equal(attempt.missing.length, 0, "unsure fields never block");
+  }
+});
+
+test("Looks right records the confirmation and stops asking", async () => {
+  const sidecar = { verdict: null, manifest: [], unsure: [{ field: "Capabilities", reason: "unsure", confidence: 0.5 }] };
+  const entry = projectReviewEntry(page(full), sidecar, {}).entry;
+  const state = approvePrompt(emptyQueue, entry.id, {
+    payload: {},
+    answers: [],
+    confirmations: [{ field: "Capabilities", reason: "unsure", value: "Type design", looksRight: true }],
+    know: "through Alice Sherwin",
+  });
+  assert.equal(state.decisions[entry.id].action, "approve");
+  assert.equal(state.confirmed[entry.id].Capabilities.answer, "Looks right");
+  assert.equal(state.confirmed[entry.id].Capabilities.question, "Check Capabilities: unsure");
+  assert.equal(state.know[entry.id].answer, "through Alice Sherwin");
+  assert.equal(approveAttempt(schema, entry, undefined, { confirmed: state.confirmed[entry.id] }).kind, "approve");
+});
+
+test("provenance unsure: a string reason or confidence below 0.9 counts, nothing else is carried", async () => {
+  const { slimUnsure } = await import("./live/review-sidecar");
+  const raw = {
+    page_id: "x",
+    fields: {
+      Capabilities: { value: ["Web design"], unsure: "I think this is web design but I'm unsure", set_by: "agent", source_url: "https://secret.example" },
+      Size: { value: "1", confidence: 0.75, set_by: "agent" },
+      Website: { value: "https://a.example", confidence: 0.95, set_by: "agent" },
+      Type: { value: "Person", unsure: "  ", set_by: "agent" },
+      Notes: { value: "private", set_by: "jonathan" },
+    },
+  };
+  const out = slimUnsure(raw);
+  assert.deepEqual(out, [
+    { field: "Capabilities", reason: "I think this is web design but I'm unsure", confidence: null },
+    { field: "Size", reason: null, confidence: 0.75 },
+  ]);
+  const json = JSON.stringify(out);
+  assert.ok(!json.includes("secret.example") && !json.includes("private") && !json.includes("Web design"), "no values, sources or other provenance");
+  assert.deepEqual(slimUnsure(null), []);
+});
+
+test("the built sidecar carries only unsure fields from provenance", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { buildSidecar } = await import("./live/review-sidecar-build");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bb-sidecar-"));
+  const a = "11111111-1111-1111-1111-111111111111";
+  const b = "22222222-2222-2222-2222-222222222222";
+  fs.mkdirSync(path.join(root, "state", "provenance"), { recursive: true });
+  fs.writeFileSync(path.join(root, "state", "provenance", `${a}.json`), JSON.stringify({ fields: { Size: { value: "1", unsure: "maybe 2-10", source_url: "https://x.example" } } }));
+  fs.writeFileSync(path.join(root, "state", "provenance", `${b}.json`), JSON.stringify({ fields: { Size: { value: "1", set_by: "agent" } } }));
+  const out = buildSidecar(root);
+  assert.deepEqual(Object.keys(out), [a], "an entry with no unsure fields is not bundled");
+  assert.deepEqual(out[a].unsure, [{ field: "Size", reason: "maybe 2-10", confidence: null }]);
+  assert.ok(!JSON.stringify(out).includes("x.example"));
+  fs.rmSync(root, { recursive: true });
+});
+
+test("a question naming two fields gets an editor for each, in the order named", async () => {
+  const { questionFields } = await import("./review-approve");
+  assert.deepEqual(questionFields("Worked Together / Familiarity? (Int Magic)", schema).map((f) => f.name), ["Worked Together", "Familiarity"]);
+  assert.deepEqual(questionFields("Familiarity and rating?", schema).map((f) => f.name), ["Familiarity", "Rating"]);
+  assert.deepEqual(questionFields("Is Worked with at Acme?", schema), [], "no partial matches");
 });

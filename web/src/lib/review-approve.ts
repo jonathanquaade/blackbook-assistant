@@ -1,6 +1,6 @@
 import { entryValue, mergeEdits, type EditField, type EditValues } from "./live/review-schema";
 import type { ReviewEntry } from "./live/review";
-import { decide, saveEdits, type QueueState } from "./review-queue";
+import { answerQuestion, confirmField, decide, saveEdits, setKnow, type QueueState } from "./review-queue";
 
 /**
  * The approval gate (shadow mode, browser only). Approving must capture what a scraper cannot find:
@@ -21,15 +21,46 @@ export type SchemaStatus = "loading" | "ok" | "error";
 /** The gate fails closed: without the live schema we cannot know what is missing, so nothing is approved. */
 export const canApprove = (status: SchemaStatus) => status === "ok";
 
-export type ApproveAttempt = { kind: "approve" } | { kind: "prompt"; missing: EditField[]; optional: EditField[] };
+export interface PromptQuestion {
+  /** Position in the entry's open-question list (0 based), the key answers are stored under. */
+  index: number;
+  text: string;
+  /** Every schema field the question names, in the order it names them, so each editor sits inline with its current value. */
+  fields: EditField[];
+}
+export interface PromptUnsure {
+  field: EditField;
+  reason: string | null;
+  confidence: number | null;
+}
+export type ApproveAttempt =
+  | { kind: "approve" }
+  | { kind: "prompt"; missing: EditField[]; optional: EditField[]; questions: PromptQuestion[]; unsure: PromptUnsure[] };
 
-/** Only schema fields can be asked for; a required property the schema lacks cannot be filled and never blocks. */
-export function approveAttempt(schema: EditField[], original: ReviewEntry, edits?: EditValues): ApproveAttempt {
+/** What Jonathan has already answered or confirmed for this entry (stored locally). */
+export interface PromptMemory {
+  answers?: Record<string, unknown>;
+  confirmed?: Record<string, unknown>;
+}
+
+/**
+ * Approve opens the prompt when anything needs him: a missing required field, an unanswered open question,
+ * or a field the agent flagged unsure. Only the required fields block approval; questions and unsure fields
+ * never do. Only schema fields can be asked for.
+ */
+export function approveAttempt(schema: EditField[], original: ReviewEntry, edits?: EditValues, memory: PromptMemory = {}): ApproveAttempt {
   const entry = mergeEdits(original, edits);
   const missing = schema.filter((field) => (REQUIRED as readonly string[]).includes(field.name) && isMissing(field.name, entryValue(entry, field.name)));
-  if (missing.length === 0) return { kind: "approve" };
+  const questions: PromptQuestion[] = questionList(original.openQuestions)
+    .map((text, index) => ({ index, text, fields: questionFields(text, schema) }))
+    .filter((question) => !memory.answers?.[String(question.index)]);
+  const unsure: PromptUnsure[] = (original.unsure ?? []).flatMap((item) => {
+    const field = schema.find((candidate) => candidate.name === item.field || (item.field === "Country" && candidate.name === "Location") || (item.field === "Location" && candidate.name === "Country"));
+    return field && !memory.confirmed?.[field.name] ? [{ field, reason: item.reason, confidence: item.confidence }] : [];
+  });
+  if (missing.length === 0 && questions.length === 0 && unsure.length === 0) return { kind: "approve" };
   const optional = schema.filter((field) => (FACTUAL as readonly string[]).includes(field.name) && isEmpty(entryValue(entry, field.name)));
-  return { kind: "prompt", missing, optional };
+  return { kind: "prompt", missing, optional, questions, unsure };
 }
 
 /** Every required field the prompt asked for is set (and not Unvetted). */
@@ -65,4 +96,47 @@ export function assignQuestions(questions: string[], missing: string[]): Record<
     if (field) (out[field] ??= []).push(question);
   }
   return out;
+}
+
+const FIELD_HINTS: [string, RegExp][] = [
+  ["Rating", /\brating\b/i],
+  ["Familiarity", /\bfamiliarity\b/i],
+  ["Worked Together", /\bworked together\b/i],
+  ["Work With?", /\bwork with\b/i],
+  ["Capabilities", /\bcapabilit(y|ies)\b/i],
+  ["Type", /\btype\s*\?/i],
+  ["Country", /\b(country|location)\b/i],
+  ["Location", /\b(country|location)\b/i],
+  ["Size", /\bsize\b/i],
+  ["Work Status", /\bwork status\b/i],
+  ["Autonomy", /\bautonomy\b/i],
+  ["Website", /\bwebsite\b/i],
+  ["Instagram", /\binstagram\b/i],
+  ["LinkedIn", /\blinkedin\b/i],
+];
+
+/** Every schema field an open question names (whole names only), in the order the question names them. */
+export function questionFields(question: string, schema: EditField[]): EditField[] {
+  const found: { field: EditField; at: number }[] = [];
+  for (const [name, pattern] of FIELD_HINTS) {
+    const field = schema.find((candidate) => candidate.name === name);
+    const at = field ? question.search(pattern) : -1;
+    if (field && at >= 0 && !found.some((item) => item.field.name === field.name)) found.push({ field, at });
+  }
+  return found.sort((a, b) => a.at - b.at).map((item) => item.field);
+}
+
+/** Everything Jonathan did inside "Before you approve", applied to the local store in one step. */
+export interface PromptResult {
+  payload: EditValues;
+  answers: { index: number; question: string; answer: string; fieldSet?: { field: string; value: string } }[];
+  confirmations: { field: string; reason: string | null; value: string; looksRight: boolean }[];
+  know: string;
+}
+export function approvePrompt(state: QueueState, entryId: string, result: PromptResult): QueueState {
+  let next = saveEdits(state, entryId, result.payload);
+  for (const item of result.answers) next = answerQuestion(next, entryId, item.index, item.question, item.answer, item.fieldSet);
+  for (const item of result.confirmations) next = confirmField(next, entryId, item.field, item.reason, item.value, item.looksRight);
+  if (result.know.trim()) next = setKnow(next, entryId, result.know);
+  return decide(next, entryId, "approve", "");
 }

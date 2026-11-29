@@ -30,6 +30,8 @@ export interface QueueState {
   decisions: Record<string, Decision>;
   /** Answers per entry, keyed by question number. Undo never touches them. */
   answers: Record<string, Record<string, Answer>>;
+  /** "Looks right" / changed confirmations of unsure fields, per entry, keyed by field name. */
+  confirmed: Record<string, Record<string, Answer>>;
   /** The "How do you know them?" text per entry, kept apart from the numbered questions. */
   know: Record<string, Answer>;
   /** Decided ids, oldest first. Undo pops the last. */
@@ -37,7 +39,7 @@ export interface QueueState {
   /** Local edits not yet attached to a decision, per entry. */
   edits: Record<string, EditValues>;
 }
-export const emptyQueue: QueueState = { decisions: {}, answers: {}, know: {}, history: [], edits: {} };
+export const emptyQueue: QueueState = { decisions: {}, answers: {}, confirmed: {}, know: {}, history: [], edits: {} };
 export const WOULD_SET: Record<Action, string> = { approve: "Verified", "request-changes": "Revisit", reject: "Rejected" };
 
 export function decide(state: QueueState, id: string, action: Action, note: string, at = new Date().toISOString()): QueueState {
@@ -77,6 +79,7 @@ export function parseQueue(raw: string | null): QueueState {
     return {
       decisions: parsed.decisions && typeof parsed.decisions === "object" ? parsed.decisions : {},
       answers: parsed.answers && typeof parsed.answers === "object" ? parsed.answers : {},
+      confirmed: parsed.confirmed && typeof parsed.confirmed === "object" ? parsed.confirmed : {},
       know: parsed.know && typeof parsed.know === "object" ? parsed.know : {},
       history: Array.isArray(parsed.history) ? parsed.history.filter((id) => typeof id === "string") : [],
       edits: parsed.edits && typeof parsed.edits === "object" ? parsed.edits : {},
@@ -123,3 +126,10 @@ export const answerRecords = (state: QueueState, entryId: string): Answer[] => [
   ...Object.values(state.answers[entryId] ?? {}).sort((a, b) => (a.questionIndex ?? 0) - (b.questionIndex ?? 0)),
   ...(state.know[entryId] ? [state.know[entryId]] : []),
 ];
+
+/** Records that an unsure field was confirmed ("Looks right") or changed, with the agent's reason. */
+export function confirmField(state: QueueState, entryId: string, field: string, reason: string | null, value: string, looksRight: boolean, at = new Date().toISOString()): QueueState {
+  const mine = { ...(state.confirmed[entryId] ?? {}) };
+  mine[field] = { entryId, questionIndex: null, question: `Check ${field}${reason ? `: ${reason}` : ""}`, answer: looksRight ? "Looks right" : value, fieldSet: { field, value }, at };
+  return { ...state, confirmed: { ...state.confirmed, [entryId]: mine } };
+}

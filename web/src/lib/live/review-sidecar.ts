@@ -10,9 +10,18 @@ import type { ManifestItem } from "./projection";
  * fields. Built into .blackbook-index/review-sidecar.json at deploy time; read straight from the
  * repository when that file is absent (self-hosted, dev).
  */
+/** A field the agent flagged as unsure or low confidence. Only the field name, reason and confidence. */
+export interface UnsureField {
+  field: string;
+  reason: string | null;
+  confidence: number | null;
+}
+export const UNSURE_BELOW = 0.9;
 export interface SidecarEntry {
   verdict: string | null;
   manifest: ManifestItem[];
+  /** From state/provenance/<id>.json fields[F].unsure / .confidence. Never any other provenance. */
+  unsure?: UnsureField[];
 }
 export type Sidecar = Record<string, SidecarEntry>;
 
@@ -40,6 +49,21 @@ export function slimManifest(raw: unknown): ManifestItem[] {
     });
 }
 
+/** Unsure means `unsure` is a non-empty string, or `confidence` is a number below 0.9. Nothing else is kept. */
+export function slimUnsure(raw: unknown): UnsureField[] {
+  const fields = raw && typeof raw === "object" ? (raw as { fields?: unknown }).fields : null;
+  if (!fields || typeof fields !== "object") return [];
+  const out: UnsureField[] = [];
+  for (const [field, value] of Object.entries(fields as Record<string, unknown>)) {
+    if (!value || typeof value !== "object") continue;
+    const { unsure, confidence } = value as { unsure?: unknown; confidence?: unknown };
+    const reason = typeof unsure === "string" && unsure.trim() ? unsure.trim().slice(0, 400) : null;
+    const score = typeof confidence === "number" && Number.isFinite(confidence) ? confidence : null;
+    if (reason || (score !== null && score < UNSURE_BELOW)) out.push({ field, reason, confidence: score });
+  }
+  return out;
+}
+
 export function slimVerdict(raw: unknown): string | null {
   const verdict = raw && typeof raw === "object" ? (raw as { verdict?: unknown }).verdict : null;
   return typeof verdict === "string" ? verdict : null;
@@ -59,6 +83,7 @@ export function sidecarFor(pageId: string): SidecarEntry {
     return {
       verdict: slimVerdict(readJson(path.join(root, "state", "review-feedback", `${pageId}.json`))),
       manifest: slimManifest(readJson(path.join(root, "assets", pageId, "manifest.json"))),
+      unsure: slimUnsure(readJson(path.join(root, "state", "provenance", `${pageId}.json`))),
     };
   }
 }
