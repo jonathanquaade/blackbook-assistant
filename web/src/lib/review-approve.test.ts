@@ -79,7 +79,7 @@ test("confirming records Approve with the filled values; cancel records nothing"
   assert.deepEqual(state.history, [entry.id]);
   // Cancel never calls approveWith or decide: the queue is exactly what it was.
   assert.deepEqual(decide(emptyQueue, "other", "reject", "x").history, ["other"]);
-  assert.deepEqual(emptyQueue, { decisions: {}, history: [], edits: {} });
+  assert.deepEqual(emptyQueue, { decisions: {}, answers: {}, know: {}, history: [], edits: {} });
 });
 
 test("each open question appears once, under the first missing field it names, with whole-name matching", () => {
@@ -131,4 +131,51 @@ test("Review keeps empty Type and Work Status as null and offers them as optiona
   });
   const attempt = approveAttempt(withStatus, entryOf(page()));
   assert.ok(attempt.kind === "prompt" && attempt.optional.map((f) => f.name).join() === "Type,Work Status");
+});
+
+test("answering a field question with a pill sets the field and clears it from the approve gate", async () => {
+  const { answerQuestion } = await import("./review-queue");
+  const { questionField } = await import("./review-answers");
+  const entry = entryOf(page(full));
+  const bare = entryOf(page());
+  const field = questionField("Familiarity?", schema);
+  assert.equal(field?.name, "Familiarity");
+  let state = answerQuestion(emptyQueue, bare.id, 0, "Familiarity?", "Know them well", { field: "Familiarity", value: "Know them well" }, "2026-11-30T00:00:00Z");
+  assert.deepEqual(state.answers[bare.id]["0"], { entryId: bare.id, questionIndex: 0, question: "Familiarity?", answer: "Know them well", fieldSet: { field: "Familiarity", value: "Know them well" }, at: "2026-11-30T00:00:00Z" });
+  assert.equal(state.edits[bare.id].Familiarity, "Know them well");
+  const before = approveAttempt(schema, bare);
+  const after = approveAttempt(schema, bare, state.edits[bare.id]);
+  assert.ok(before.kind === "prompt" && before.missing.some((f) => f.name === "Familiarity"));
+  assert.ok(after.kind === "prompt" && !after.missing.some((f) => f.name === "Familiarity"));
+  assert.equal(approveAttempt(schema, entry).kind, "approve");
+  state = answerQuestion(state, bare.id, 0, "Familiarity?", "  ");
+  assert.equal(state.answers[bare.id]["0"], undefined, "an empty answer clears the record");
+});
+
+test("a free-text answer persists and undo does not lose it", async () => {
+  const { answerQuestion, answerRecords, setKnow, undo, KNOW_QUESTION } = await import("./review-queue");
+  let state = answerQuestion(emptyQueue, "e1", 1, "Rating?", "ask me later");
+  state = setKnow(state, "e1", " through Alice Sherwin ", "2026-11-30T00:00:00Z");
+  state = decide(state, "e1", "approve", "");
+  state = undo(state).state;
+  assert.equal(state.decisions.e1, undefined);
+  assert.equal(state.answers.e1["1"].answer, "ask me later");
+  assert.deepEqual(state.know.e1, { entryId: "e1", questionIndex: null, question: KNOW_QUESTION, answer: "through Alice Sherwin", at: "2026-11-30T00:00:00Z" });
+  assert.deepEqual(answerRecords(state, "e1").map((r) => r.questionIndex), [1, null]);
+  assert.equal(JSON.parse(JSON.stringify(state)).know.e1.answer, "through Alice Sherwin", "survives the local store round trip");
+});
+
+test("the name-match chip only matches real entries", async () => {
+  const { matchPeople, candidateNames } = await import("./review-answers");
+  const people = [
+    { id: "a", name: "Alice Sherwin", source: "queue" as const },
+    { id: "b", name: "Bob Ng", source: "index" as const },
+    { id: "me", name: "Jennifer Whitworth", source: "queue" as const },
+  ];
+  assert.deepEqual(matchPeople("I know them through Alice Sherwin", people, "me").map((p) => p.id), ["a"]);
+  assert.deepEqual(matchPeople("through alice sherwin!", people).map((p) => p.id), ["a"], "case and punctuation do not matter");
+  assert.deepEqual(matchPeople("through Alice Sherwood", people), [], "no partial or invented matches");
+  assert.deepEqual(matchPeople("Jennifer Whitworth said hi", people, "me"), [], "never links an entry to itself");
+  assert.deepEqual(matchPeople("through someone nobody has heard of", people), []);
+  assert.deepEqual(candidateNames("I know them through Alice Sherwin and Bob Ng"), ["Alice Sherwin", "Bob Ng"]);
 });

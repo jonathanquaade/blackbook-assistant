@@ -4030,3 +4030,50 @@ main {
 .schema-error .text-button {
   color: var(--accent-text);
 }
+
+/* Answers to open questions */
+.answer-input {
+  width: 96px;
+  margin-top: 4px;
+  padding: 3px 8px;
+  font-size: 12px;
+  transition: width 0.15s;
+}
+.answer-input:focus {
+  width: 100%;
+}
+.answer-saved {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.answer-saved .text-button {
+  font-size: 12px;
+}
+.panel-questions li {
+  margin-bottom: 8px;
+}
+.panel-questions li .chip-picker {
+  margin-top: 4px;
+}
+.panel-know h3 {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.person-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.person-chip {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: var(--accent-text);
+}
+.person-chip:hover {
+  background: var(--accent-soft);
+}

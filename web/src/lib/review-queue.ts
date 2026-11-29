@@ -12,14 +12,32 @@ export interface Decision {
   at: string;
   edits?: EditValues;
 }
+/**
+ * An answer to one of the agent's open questions, in Jonathan's words. Shaped so stage 3 can send it to
+ * Notion later. questionIndex null is the free "How do you know them?" line. Shadow mode: browser only.
+ */
+export interface Answer {
+  entryId: string;
+  questionIndex: number | null;
+  question: string;
+  answer: string;
+  fieldSet?: { field: string; value: string };
+  at: string;
+}
+export const KNOW_QUESTION = "How do you know them?";
+
 export interface QueueState {
   decisions: Record<string, Decision>;
+  /** Answers per entry, keyed by question number. Undo never touches them. */
+  answers: Record<string, Record<string, Answer>>;
+  /** The "How do you know them?" text per entry, kept apart from the numbered questions. */
+  know: Record<string, Answer>;
   /** Decided ids, oldest first. Undo pops the last. */
   history: string[];
   /** Local edits not yet attached to a decision, per entry. */
   edits: Record<string, EditValues>;
 }
-export const emptyQueue: QueueState = { decisions: {}, history: [], edits: {} };
+export const emptyQueue: QueueState = { decisions: {}, answers: {}, know: {}, history: [], edits: {} };
 export const WOULD_SET: Record<Action, string> = { approve: "Verified", "request-changes": "Revisit", reject: "Rejected" };
 
 export function decide(state: QueueState, id: string, action: Action, note: string, at = new Date().toISOString()): QueueState {
@@ -58,6 +76,8 @@ export function parseQueue(raw: string | null): QueueState {
     const parsed = JSON.parse(raw ?? "") as Partial<QueueState>;
     return {
       decisions: parsed.decisions && typeof parsed.decisions === "object" ? parsed.decisions : {},
+      answers: parsed.answers && typeof parsed.answers === "object" ? parsed.answers : {},
+      know: parsed.know && typeof parsed.know === "object" ? parsed.know : {},
       history: Array.isArray(parsed.history) ? parsed.history.filter((id) => typeof id === "string") : [],
       edits: parsed.edits && typeof parsed.edits === "object" ? parsed.edits : {},
     };
@@ -68,3 +88,38 @@ export function parseQueue(raw: string | null): QueueState {
 
 /** Entries in the queue with no local decision yet. */
 export const undecidedCount = (ids: string[], decisions: Record<string, Decision>) => ids.filter((id) => !decisions[id]).length;
+
+/**
+ * Records an answer. A pill answer also sets the field in the entry's local edits, the same store as
+ * Edit/Save, so the approve gate sees it. An empty answer clears the record.
+ */
+export function answerQuestion(
+  state: QueueState,
+  entryId: string,
+  questionIndex: number,
+  question: string,
+  answer: string,
+  fieldSet?: { field: string; value: string },
+  at = new Date().toISOString(),
+): QueueState {
+  const mine = { ...(state.answers[entryId] ?? {}) };
+  const clean = answer.trim();
+  if (!clean) delete mine[String(questionIndex)];
+  else mine[String(questionIndex)] = { entryId, questionIndex, question, answer: clean, ...(fieldSet ? { fieldSet } : {}), at };
+  const next = { ...state, answers: { ...state.answers, [entryId]: mine } };
+  return fieldSet && clean ? { ...next, edits: { ...next.edits, [entryId]: { ...(next.edits[entryId] ?? {}), [fieldSet.field]: fieldSet.value } } } : next;
+}
+
+export function setKnow(state: QueueState, entryId: string, text: string, at = new Date().toISOString()): QueueState {
+  const clean = text.trim();
+  const know = { ...state.know };
+  if (!clean) delete know[entryId];
+  else know[entryId] = { entryId, questionIndex: null, question: KNOW_QUESTION, answer: clean, at };
+  return { ...state, know };
+}
+
+/** Everything Jonathan answered for an entry, in the record shape stage 3 would send. */
+export const answerRecords = (state: QueueState, entryId: string): Answer[] => [
+  ...Object.values(state.answers[entryId] ?? {}).sort((a, b) => (a.questionIndex ?? 0) - (b.questionIndex ?? 0)),
+  ...(state.know[entryId] ? [state.know[entryId]] : []),
+];

@@ -5,8 +5,12 @@ import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2,
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
 import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
 import { approveAttempt, approveWith, canApprove, type SchemaStatus, assignQuestions, gateComplete, questionList } from "@/lib/review-approve";
+import { answerQuestion, KNOW_QUESTION, setKnow, type Answer } from "@/lib/review-queue";
+import { candidateNames, matchPeople, questionField, type Person } from "@/lib/review-answers";
 import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, type QueueState } from "@/lib/review-queue";
 import { setLiveReviewCount } from "@/lib/review-count";
+import type { LiveResult } from "@/lib/live/search";
+import { LiveProfileDialog } from "./live-profile-dialog";
 import { Modal } from "./modal";
 
 const KEY = "blackbook.shadow-review.v2";
@@ -116,6 +120,36 @@ export function LiveReview() {
   useEffect(() => {
     setLiveReviewCount(undecided);
   }, [undecided]);
+  const [indexResults, setIndexResults] = useState<LiveResult[]>([]);
+  const [profile, setProfile] = useState<LiveResult | null>(null);
+  const answerText = entry ? [state.know[entry.id]?.answer, ...Object.values(state.answers[entry.id] ?? {}).map((a) => a.answer)].filter(Boolean).join(" . ") : "";
+  useEffect(() => {
+    // Names in Jonathan's answers are looked up in the live index (owner-gated search, read-only).
+    const names = candidateNames(answerText);
+    if (names.length === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setIndexResults([]);
+      return;
+    }
+    const controller = new AbortController();
+    Promise.all(
+      names.map((name) =>
+        fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: name }), signal: controller.signal })
+          .then((response) => (response.ok ? (response.json() as Promise<{ results: LiveResult[] }>) : { results: [] }))
+          .then((data) => data.results),
+      ),
+    )
+      .then((lists) => setIndexResults(lists.flat()))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [answerText]);
+  const people: Person[] = useMemo(
+    () => [
+      ...entries.map((item) => ({ id: item.id, name: item.name, source: "queue" as const })),
+      ...indexResults.map((item) => ({ id: item.id, name: item.name, source: "index" as const })),
+    ],
+    [entries, indexResults],
+  );
   const last = state.history.at(-1);
   const lastEntry = last ? entries.find((item) => item.id === last) : undefined;
 
@@ -140,6 +174,7 @@ export function LiveReview() {
           {error}
         </p>
       )}
+      <LiveProfileDialog result={profile} onClose={() => setProfile(null)} />
       {entry ? (
         <LiveEntry
           key={entry.id}
@@ -148,6 +183,17 @@ export function LiveReview() {
           schemaStatus={schemaStatus}
           onRetrySchema={loadSchema}
           edits={state.edits[entry.id]}
+          answers={state.answers[entry.id] ?? {}}
+          know={state.know[entry.id]}
+          people={people}
+          onAnswer={(index, question, answer, fieldSet) => update((current) => answerQuestion(current, entry.id, index, question, answer, fieldSet))}
+          onKnow={(text) => update((current) => setKnow(current, entry.id, text))}
+          onOpenPerson={(person) => {
+            if (person.source === "queue") {
+              const at = ids.indexOf(person.id);
+              if (at >= 0) setIndex(at);
+            } else setProfile(indexResults.find((result) => result.id === person.id) ?? null);
+          }}
           decided={decided ? `${LABEL[decided.action]} (would set ${WOULD_SET[decided.action]})` : null}
           onSaveEdits={(edits) => update((current) => saveEdits(current, entry.id, edits))}
           onDecide={onDecide}
@@ -207,6 +253,48 @@ function Photo({ id, item, large }: { id: string; item: ReviewWorkItem; large?: 
 
 const dash = <span className="quiet">–</span>;
 
+/** One-line answer: collapsed until focused, Enter saves, a saved answer shows muted with an edit link. */
+function TextAnswer({ value, placeholder, label, onSave }: { value: string; placeholder: string; label: string; onSave: (text: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(value);
+  if (value && !editing)
+    return (
+      <p className="answer-saved">
+        {value}{" "}
+        <button
+          className="text-button"
+          onClick={() => {
+            setText(value);
+            setEditing(true);
+          }}
+        >
+          edit
+        </button>
+      </p>
+    );
+  return (
+    <input
+      className="answer-input"
+      aria-label={label}
+      placeholder={placeholder}
+      value={text}
+      maxLength={1000}
+      onChange={(event) => setText(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          onSave(text);
+          setEditing(false);
+        } else if (event.key === "Escape") {
+          setText(value);
+          setEditing(false);
+          (event.target as HTMLElement).blur();
+        }
+      }}
+    />
+  );
+}
+
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="panel-row">
@@ -223,6 +311,12 @@ function LiveEntry({
   onRetrySchema,
   edits,
   decided,
+  answers,
+  know,
+  people,
+  onAnswer,
+  onKnow,
+  onOpenPerson,
   onSaveEdits,
   onDecide,
   onMove,
@@ -234,6 +328,12 @@ function LiveEntry({
   onRetrySchema: () => void;
   edits?: EditValues;
   decided: string | null;
+  answers: Record<string, Answer>;
+  know?: Answer;
+  people: Person[];
+  onAnswer: (index: number, question: string, answer: string, fieldSet?: { field: string; value: string }) => void;
+  onKnow: (text: string) => void;
+  onOpenPerson: (person: Person) => void;
   onSaveEdits: (edits: EditValues) => void;
   onDecide: (action: Action, note: string, approvalValues?: EditValues) => void;
   onMove: (delta: number) => void;
@@ -252,6 +352,7 @@ function LiveEntry({
   const worksAt = entry.employer ?? entry.employerHost;
   const field = (name: string) => schema.find((candidate) => candidate.name === name || (name === "Country" && candidate.name === "Location"));
   const questions = questionList(entry.openQuestions);
+  const chips = matchPeople([know?.answer, ...Object.values(answers).map((a) => a.answer)].filter(Boolean).join(" . "), people, entry.id);
 
   function startEdit() {
     setDraft({});
@@ -500,13 +601,42 @@ function LiveEntry({
           {show("Instagram", "Instagram", link(entry.instagram))}
           {show("LinkedIn", "LinkedIn", link(entry.linkedin))}
         </dl>
+        <div className="panel-know">
+          <h3>{KNOW_QUESTION}</h3>
+          <TextAnswer value={know?.answer ?? ""} placeholder="Answer" label={KNOW_QUESTION} onSave={onKnow} />
+          {chips.length > 0 && (
+            <div className="person-chips">
+              {chips.map((person) => (
+                <button key={person.id} className="person-chip" onClick={() => onOpenPerson(person)}>
+                  {person.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="panel-questions">
           <h3>Open questions</h3>
           {questions.length > 0 ? (
             <ol>
-              {questions.map((question, i) => (
-                <li key={i}>{question}</li>
-              ))}
+              {questions.map((question, i) => {
+                const answered = answers[String(i)];
+                const field = questionField(question, schema);
+                return (
+                  <li key={i}>
+                    {question}
+                    {field && !answered && (
+                      <div className="chip-picker pills" role="group" aria-label={`${field.name} for question ${i + 1}`}>
+                        {field.options.map((option) => (
+                          <button key={option} type="button" onClick={() => onAnswer(i, question, option, { field: field.name, value: option })}>
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <TextAnswer value={answered?.answer ?? ""} placeholder="Answer" label={`Answer to question ${i + 1}`} onSave={(text) => onAnswer(i, question, text)} />
+                  </li>
+                );
+              })}
             </ol>
           ) : (
             dash
@@ -551,7 +681,7 @@ function LiveEntry({
             }}
           >
             {gate.missing.map((f, index) => {
-              const fieldQuestions = assignQuestions(questions, gate.missing.map((m) => m.name))[f.name] ?? [];
+              const fieldQuestions = assignQuestions(questions.filter((_, i) => !answers[String(i)]), gate.missing.map((m) => m.name))[f.name] ?? [];
               return (
                 <div className="gate-field" key={f.name}>
                   <span className="gate-label">{f.name}</span>
