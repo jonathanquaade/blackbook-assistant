@@ -17,7 +17,13 @@ if os.path.exists('.env'):  # local; in CI the vars come from GitHub secrets
             if '=' in line and not line.strip().startswith('#'):
                 k, v = line.strip().split('=', 1)
                 env.setdefault(k, v.strip().strip('"\''))
-KEY, DB = env['NOTION_API_KEY'], env['NOTION_DATABASE_ID']
+# Lesson (2026-11-29): in Claude cloud sessions the Notion key is a proxy-injected network secret
+# for api.notion.com, so it is NOT in the environment; the proxy overwrites whatever Authorization
+# header we send. Locally and in CI the key comes from .env / GitHub secrets as before. The
+# database ID is not a secret, so it defaults to the Companies database.
+COMPANIES_DB = '50cacdf6-02f6-4685-942a-55d26caa27a9'
+KEY = env.get('NOTION_API_KEY') or 'injected-by-proxy'
+DB = env.get('NOTION_DATABASE_ID') or COMPANIES_DB
 H = {'Authorization': f'Bearer {KEY}', 'Notion-Version': '2022-06-28',
      'Content-Type': 'application/json'}
 
