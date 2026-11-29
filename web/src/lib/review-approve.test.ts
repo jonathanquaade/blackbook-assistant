@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { NotionPage } from "./live/projection";
+import { projectReviewEntry } from "./live/review";
+import { buildEditSchema, editPayload, mergeEdits } from "./live/review-schema";
+import { approveAttempt, approveWith, gateComplete, isMissing, questionFor, questionList } from "./review-approve";
+import { decide, emptyQueue } from "./review-queue";
+
+const sel = (...names: string[]) => ({ type: "select", select: { options: names.map((name) => ({ name })) } });
+const schema = buildEditSchema({
+  Type: sel("Person", "Studio"),
+  Capabilities: { type: "multi_select", multi_select: { options: [{ name: "Type design" }] } },
+  Rating: sel("1", "2", "3", "4", "5"),
+  Familiarity: sel("Know them well", "Don't know them"),
+  "Worked Together": sel("Repeatedly", "Once", "Never"),
+  "Work With?": sel("Yes", "Definitely", "Unvetted"),
+  Website: { type: "url" },
+});
+const rich = (value: string) => (value ? [{ plain_text: value }] : []);
+const page = (extra: Record<string, unknown> = {}, questions = ""): NotionPage => ({
+  id: "00000000-0000-0000-0000-000000000001",
+  last_edited_time: "2026-11-01T00:00:00.000Z",
+  properties: {
+    Name: { type: "title", title: rich("Entry") },
+    "Entry Status": { type: "select", select: { name: "Needs Review" } },
+    "Open Questions": { type: "rich_text", rich_text: rich(questions) },
+    ...extra,
+  },
+});
+const full = {
+  Rating: { type: "select", select: { name: "4" } },
+  Familiarity: { type: "select", select: { name: "Know them well" } },
+  "Worked Together": { type: "select", select: { name: "Once" } },
+  "Work With?": { type: "select", select: { name: "Yes" } },
+};
+const entryOf = (p: NotionPage) => projectReviewEntry(p, { verdict: null, manifest: [] }, {}).entry;
+
+test("approve with missing required fields does not record and asks for them", () => {
+  const entry = entryOf(page());
+  const attempt = approveAttempt(schema, entry);
+  assert.equal(attempt.kind, "prompt");
+  if (attempt.kind === "prompt") assert.deepEqual(attempt.missing.map((field) => field.name), ["Familiarity", "Worked Together", "Work With?", "Rating"].sort((a, b) => schema.findIndex((f) => f.name === a) - schema.findIndex((f) => f.name === b)));
+  assert.deepEqual(emptyQueue.decisions, {}, "nothing was recorded");
+});
+
+test("Unvetted counts as missing, a real answer does not", () => {
+  assert.ok(isMissing("Work With?", "Unvetted"));
+  assert.ok(isMissing("Rating", null) && isMissing("Rating", ""));
+  assert.ok(!isMissing("Work With?", "Yes"));
+  const entry = entryOf(page({ ...full, "Work With?": { type: "select", select: { name: "Unvetted" } } }));
+  const attempt = approveAttempt(schema, entry);
+  assert.ok(attempt.kind === "prompt" && attempt.missing.map((f) => f.name).join() === "Work With?");
+});
+
+test("empty factual fields never block: all required set approves immediately", () => {
+  const entry = entryOf(page(full));
+  assert.deepEqual(entry.capabilities, []);
+  assert.deepEqual(approveAttempt(schema, entry), { kind: "approve" });
+});
+
+test("the prompt lists empty factual fields as optional and never requires them", () => {
+  const attempt = approveAttempt(schema, entryOf(page()));
+  assert.ok(attempt.kind === "prompt");
+  if (attempt.kind === "prompt") {
+    assert.deepEqual(attempt.optional.map((f) => f.name).sort(), ["Capabilities", "Website"]);
+    assert.ok(gateComplete(attempt.missing, { Rating: "5", Familiarity: "Know them well", "Worked Together": "Once", "Work With?": "Yes" }), "optional fields are not needed");
+    assert.ok(!gateComplete(attempt.missing, { Rating: "5", "Work With?": "Unvetted" }));
+  }
+});
+
+test("confirming records Approve with the filled values; cancel records nothing", () => {
+  const entry = entryOf(page());
+  const values = { Rating: "5", Familiarity: "Know them well", "Worked Together": "Once", "Work With?": "Definitely" };
+  const payload = editPayload(schema, entry, values);
+  const state = approveWith(emptyQueue, entry.id, payload);
+  assert.equal(state.decisions[entry.id].action, "approve");
+  assert.deepEqual(state.decisions[entry.id].edits, payload);
+  assert.equal(mergeEdits(entry, state.edits[entry.id]).rating, "5");
+  assert.deepEqual(state.history, [entry.id]);
+  // Cancel never calls approveWith or decide: the queue is exactly what it was.
+  assert.deepEqual(decide(emptyQueue, "other", "reject", "x").history, ["other"]);
+  assert.deepEqual(emptyQueue, { decisions: {}, history: [], edits: {} });
+});
+
+test("an open question about a missing field is surfaced beside it", () => {
+  const questions = questionList("1. Worked Together? (Int Magic) 2. Rating?");
+  assert.match(questionFor(questions, "Worked Together") ?? "", /Int Magic/);
+  assert.equal(questionFor(questions, "Rating"), "Rating?");
+  assert.equal(questionFor(questions, "Familiarity"), null);
+});

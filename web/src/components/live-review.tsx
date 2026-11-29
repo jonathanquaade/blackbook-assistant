@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
 import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
+import { approveAttempt, approveWith, gateComplete, questionFor, questionList } from "@/lib/review-approve";
 import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, type QueueState } from "@/lib/review-queue";
 import { setLiveReviewCount } from "@/lib/review-count";
 import { Modal } from "./modal";
@@ -108,9 +109,9 @@ export function LiveReview() {
   const last = state.history.at(-1);
   const lastEntry = last ? entries.find((item) => item.id === last) : undefined;
 
-  function onDecide(action: Action, note: string) {
+  function onDecide(action: Action, note: string, approvalValues?: EditValues) {
     if (!entry) return;
-    update((current) => decide(current, entry.id, action, note));
+    update((current) => (approvalValues ? approveWith(current, entry.id, approvalValues) : decide(current, entry.id, action, note)));
     setIndex(advance(ids, index, { ...state.decisions, [entry.id]: { action, note, at: "" } }));
   }
   function onUndo() {
@@ -194,13 +195,6 @@ function Photo({ id, item, large }: { id: string; item: ReviewWorkItem; large?: 
 
 const dash = <span className="quiet">–</span>;
 
-/** "1. Rating? 2. Familiarity?" or one per line, as a short list. */
-export function questionList(value: string): string[] {
-  const numbered = value.match(/\d+[.)]\s[\s\S]*?(?=\s\d+[.)]\s|$)/g);
-  const parts = numbered && numbered.length > 0 ? numbered : value.split(/\n+/);
-  return parts.map((part) => part.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean);
-}
-
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="panel-row">
@@ -225,7 +219,7 @@ function LiveEntry({
   edits?: EditValues;
   decided: string | null;
   onSaveEdits: (edits: EditValues) => void;
-  onDecide: (action: Action, note: string) => void;
+  onDecide: (action: Action, note: string, approvalValues?: EditValues) => void;
   onMove: (delta: number) => void;
   nav: React.ReactNode;
 }) {
@@ -236,10 +230,11 @@ function LiveEntry({
   const [asking, setAsking] = useState<Action | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [gate, setGate] = useState<{ missing: EditField[]; optional: EditField[] } | null>(null);
+  const [gateValues, setGateValues] = useState<EditValues>({});
   const item = entry.items[at];
   const worksAt = entry.employer ?? entry.employerHost;
   const field = (name: string) => schema.find((candidate) => candidate.name === name || (name === "Country" && candidate.name === "Location"));
-  const fieldValue = (name: string) => (draft[field(name)?.name ?? name] ?? entryValue(entry, field(name)?.name ?? name)) as string | string[] | null;
   const questions = questionList(entry.openQuestions);
 
   function startEdit() {
@@ -254,7 +249,13 @@ function LiveEntry({
   function choose(action: Action) {
     if (editing) return;
     setError("");
-    if (action === "approve") onDecide("approve", "");
+    if (action === "approve") {
+      const attempt = schema.length > 0 ? approveAttempt(schema, original, edits) : ({ kind: "approve" } as const);
+      if (attempt.kind === "prompt") {
+        setGateValues({});
+        setGate({ missing: attempt.missing, optional: attempt.optional });
+      } else onDecide("approve", "");
+    }
     else {
       setNote("");
       setAsking(action);
@@ -274,7 +275,7 @@ function LiveEntry({
       const target = event.target as HTMLElement | null;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
-      if (asking || document.querySelector('[role="dialog"]')) return;
+      if (asking || gate || document.querySelector('[role="dialog"]')) return;
       const key = event.key.toLowerCase();
       if (key === "a") choose("approve");
       else if (key === "r") choose("request-changes");
@@ -289,14 +290,15 @@ function LiveEntry({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  function control(f: EditField) {
-    const value = fieldValue(f.name);
-    const set = (next: string | string[] | null) => setDraft({ ...draft, [f.name]: next });
+  function control(f: EditField, values: EditValues = draft, setValues: (next: EditValues) => void = setDraft, first = false) {
+    const value = (values[f.name] ?? entryValue(entry, f.name)) as string | string[] | null;
+    const set = (next: string | string[] | null) => setValues({ ...values, [f.name]: next });
+    const lead = (index: number) => (first && index === 0 ? { "data-first": "true" } : {});
     if (f.kind === "segmented")
       return (
         <div className="segmented" role="group" aria-label={f.name}>
-          {f.options.map((option) => (
-            <button key={option} type="button" aria-pressed={value === option} className={value === option ? "on" : ""} onClick={() => set(value === option ? null : option)}>
+          {f.options.map((option, index) => (
+            <button key={option} type="button" {...lead(index)} aria-pressed={value === option} className={value === option ? "on" : ""} onClick={() => set(value === option ? null : option)}>
               {option}
             </button>
           ))}
@@ -325,6 +327,26 @@ function LiveEntry({
       </select>
     );
   }
+  const optionPills = (f: EditField, index: number) => (
+    <div className="chip-picker pills" role="group" aria-label={f.name}>
+      {f.options.map((option, i) => (
+        <button key={option} type="button" {...(index === 0 && i === 0 ? { "data-first": "true" } : {})} aria-pressed={gateValues[f.name] === option} className={gateValues[f.name] === option ? "on" : ""} onClick={() => setGateValues({ ...gateValues, [f.name]: option })}>
+          {option}
+        </button>
+      ))}
+    </div>
+  );
+  const gateReady = gate ? gateComplete(gate.missing, gateValues) : false;
+  function confirmGate() {
+    if (!gate || !gateReady) return;
+    onDecide("approve", "", editPayload(schema, original, { ...(edits ?? {}), ...gateValues }));
+    setGate(null);
+  }
+  useEffect(() => {
+    if (!gate) return;
+    const timer = setTimeout(() => document.querySelector<HTMLElement>('[data-first="true"]')?.focus(), 60);
+    return () => clearTimeout(timer);
+  }, [gate]);
   const show = (name: string, label: string, view: React.ReactNode) => {
     const f = field(name);
     return <Row label={label}>{editing && f ? control(f) : view}</Row>;
@@ -475,6 +497,76 @@ function LiveEntry({
           Shadow mode: not saved to Notion
         </p>
       </aside>
+      <Modal
+        open={gate !== null}
+        onOpenChange={(open) => {
+          if (!open) setGate(null);
+        }}
+        title="Before you approve"
+      >
+        {gate && (
+          <form
+            className="add-form gate-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              confirmGate();
+            }}
+            onKeyDown={(event) => {
+              const target = event.target as HTMLElement;
+              if (/^[1-5]$/.test(event.key) && !["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) {
+                const rating = gate.missing.find((f) => f.name === "Rating");
+                if (rating?.options.includes(event.key)) {
+                  event.preventDefault();
+                  setGateValues({ ...gateValues, Rating: event.key });
+                }
+              } else if (event.key === "Enter" && target.tagName !== "TEXTAREA") {
+                event.preventDefault();
+                confirmGate();
+              }
+            }}
+          >
+            {gate.missing.map((f, index) => {
+              const question = questionFor(questions, f.name);
+              return (
+                <div className="gate-field" key={f.name}>
+                  <span className="gate-label">{f.name}</span>
+                  {f.kind === "segmented" ? (
+                    <div className="segmented" role="group" aria-label={f.name}>
+                      {f.options.map((option, i) => (
+                        <button key={option} type="button" {...(index === 0 && i === 0 ? { "data-first": "true" } : {})} aria-pressed={gateValues[f.name] === option} className={gateValues[f.name] === option ? "on" : ""} onClick={() => setGateValues({ ...gateValues, [f.name]: option })}>
+                          {option}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    optionPills(f, index)
+                  )}
+                  {question && <p className="gate-question">{question}</p>}
+                </div>
+              );
+            })}
+            {gate.optional.length > 0 && (
+              <details className="gate-optional">
+                <summary>Also empty (optional)</summary>
+                {gate.optional.map((f) => (
+                  <div className="gate-field" key={f.name}>
+                    <span className="gate-label">{f.name}</span>
+                    {control(f, gateValues, setGateValues)}
+                  </div>
+                ))}
+              </details>
+            )}
+            <div className="form-actions">
+              <button type="button" className="button secondary" onClick={() => setGate(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="button primary" disabled={!gateReady}>
+                Approve
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
       <Modal
         open={asking !== null}
         onOpenChange={(open) => {

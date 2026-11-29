@@ -3975,3 +3975,48 @@ main {
   margin: 0;
   padding-top: 8px;
 }
+
+/* Before you approve */
+.gate-form {
+  display: grid;
+  gap: 14px;
+}
+.gate-field {
+  display: grid;
+  gap: 6px;
+}
+.gate-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+.gate-question {
+  font-size: 12px;
+  color: var(--muted);
+}
+.gate-optional {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  display: grid;
+  gap: 10px;
+}
+.gate-optional summary {
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.gate-optional input,
+.gate-optional select {
+  width: 100%;
+  font-size: 13px;
+  padding: 5px 8px;
+}
+.chip-picker.pills {
+  max-height: none;
+}
+.chip-picker.pills button {
+  padding: 5px 12px;
+  font-size: 13px;
+}
+.segmented button {
+  min-width: 36px;
+}
