@@ -4155,3 +4155,31 @@ main {
   left: 0;
   color: var(--muted);
 }
+
+/* Yes / No / Edit and alternative pills */
+.gate-yn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gate-yn button {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.gate-yn button.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.gate-yn button:hover:not(.on) {
+  background: var(--soft);
+}
+.gate-current-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}

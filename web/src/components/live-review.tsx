@@ -11,6 +11,7 @@ import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, t
 import { setLiveReviewCount } from "@/lib/review-count";
 import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
+import { applyProposal, detectProposal, fieldView } from "@/lib/review-proposal";
 import { Modal } from "./modal";
 
 const KEY = "blackbook.shadow-review.v2";
@@ -306,6 +307,10 @@ function LiveEntry({
   const [qText, setQText] = useState<Record<number, string>>({});
   const [qDone, setQDone] = useState<number[]>([]);
   const [qTouched, setQTouched] = useState<Record<number, string[]>>({});
+  const [qYes, setQYes] = useState<string[]>([]);
+  const [qNo, setQNo] = useState<string[]>([]);
+  const [fEdit, setFEdit] = useState<string[]>([]);
+  const [qNote, setQNote] = useState<number[]>([]);
   const [uDone, setUDone] = useState<string[]>([]);
   const [knowText, setKnowText] = useState("");
   const item = entry.items[at];
@@ -334,6 +339,10 @@ function LiveEntry({
         setQText({});
         setQDone([]);
         setQTouched({});
+        setQYes([]);
+        setQNo([]);
+        setFEdit([]);
+        setQNote([]);
         setUDone([]);
         setKnowText(know?.answer ?? "");
         setGate({ missing: attempt.missing, optional: attempt.optional, questions: attempt.questions, unsure: attempt.unsure });
@@ -442,6 +451,84 @@ function LiveEntry({
       onTouch?.();
     });
   };
+  /** Chips of the current value, read-only, with an Edit button. */
+  const currentChips = (f: EditField, onEdit: () => void) => {
+    const value = gateValues[f.name] ?? entryValue(entry, f.name);
+    const list = Array.isArray(value) ? value : value ? [value] : [];
+    return (
+      <div className="gate-current-row">
+        {list.length > 0 ? list.map((item) => <span className="tag" key={item}>{item}</span>) : <span className="quiet">–</span>}
+        <button type="button" className="text-button" onClick={onEdit}>
+          Edit
+        </button>
+      </div>
+    );
+  };
+  /** The compact control for a field a question (or an unsure reason) names. The full list shows only after Edit. */
+  const fieldBlock = (q: PromptQuestion | null, f: EditField, text: string, touch: () => void, key: string, unsure = false) => {
+    const proposal = detectProposal(text, f);
+    const base = fieldView(f, unsure && proposal?.kind !== "choice" ? null : proposal, fEdit.includes(key));
+    // Unsure fields show their current value with Looks right and Edit; only alternatives become pills.
+    const view = unsure && base.mode === "compact" ? ({ mode: "current" } as const) : base;
+    const edit = () => setFEdit((list) => addKey(list, key));
+    const current = gateValues[f.name] ?? entryValue(entry, f.name);
+    if (view.mode === "yesno") {
+      const pick = (answer: "yes" | "no") => {
+        if (answer === "yes") {
+          setGateValues({ ...gateValues, [f.name]: applyProposal(current as string | string[] | null, view.proposal) });
+          setQYes((list) => addKey(list, key));
+          setQNo((list) => list.filter((item) => item !== key));
+        } else {
+          const { [f.name]: _dropped, ...rest } = gateValues;
+          void _dropped;
+          setGateValues(rest);
+          setQNo((list) => addKey(list, key));
+          setQYes((list) => list.filter((item) => item !== key));
+        }
+        touch();
+      };
+      return (
+        <div className="gate-yn" role="group" aria-label={`${f.name} proposal`}>
+          <button type="button" aria-pressed={qYes.includes(key)} className={qYes.includes(key) ? "on" : ""} onClick={() => pick("yes")}>
+            Yes
+          </button>
+          <button type="button" aria-pressed={qNo.includes(key)} className={qNo.includes(key) ? "on" : ""} onClick={() => pick("no")}>
+            No
+          </button>
+          <button type="button" onClick={edit}>
+            Edit
+          </button>
+        </div>
+      );
+    }
+    if (view.mode === "choice")
+      return (
+        <div className="gate-yn" role="group" aria-label={f.name}>
+          {view.proposal.values.map((value) => {
+            const on = Array.isArray(current) ? current.includes(value) : current === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={on}
+                className={on ? "on" : ""}
+                onClick={() => {
+                  setGateValues({ ...gateValues, [f.name]: applyProposal(current as string | string[] | null, view.proposal, value) });
+                  touch();
+                }}
+              >
+                {value}
+              </button>
+            );
+          })}
+          <button type="button" onClick={edit}>
+            Edit
+          </button>
+        </div>
+      );
+    if (view.mode === "current") return currentChips(f, edit);
+    return gateEditor(f, touch);
+  };
   const gateReady = gate ? gateComplete(gate.missing, gateValues) : false;
   const valueText = (f: EditField) => {
     const value = gateValues[f.name] ?? entryValue(entry, f.name);
@@ -453,7 +540,9 @@ function LiveEntry({
     const value = gateValues[name];
     return Array.isArray(value) ? value.length > 0 : Boolean(value);
   };
-  const questionDone = (q: PromptQuestion) => questionAnswered(q, { text: qText[q.index], confirmed: qDone.includes(q.index), touched: qTouched[q.index], hasValue: hasFieldValue });
+  const questionDone = (q: PromptQuestion) =>
+    questionAnswered(q, { text: qText[q.index], confirmed: qDone.includes(q.index), touched: qTouched[q.index], hasValue: (name) => hasFieldValue(name) || qNo.includes(`${q.index}:${name}`) });
+  const addKey = (list: string[], key: string) => (list.includes(key) ? list : [...list, key]);
   const unsureDone = (u: PromptUnsure) => uDone.includes(u.field.name);
   const inlineNames = new Set([...(gate?.questions ?? []).flatMap((q) => q.fields.map((f) => f.name)), ...(gate?.unsure ?? []).map((u) => u.field.name)].filter((name): name is string => Boolean(name)));
   const unansweredCount = gate ? gate.questions.filter((q) => !questionDone(q)).length : 0;
@@ -462,9 +551,17 @@ function LiveEntry({
     if (!gate || !gateReady) return;
     const answersOut: PromptResult["answers"] = gate.questions.filter(questionDone).map((q) => {
       const text = qText[q.index]?.trim();
-      const value = q.fields.map((f) => `${q.fields.length > 1 ? `${f.name}: ` : ""}${valueText(f)}`).filter(Boolean).join("; ");
+      const part = (f: EditField) => {
+        const key = `${q.index}:${f.name}`;
+        const label = q.fields.length > 1 ? `${f.name}: ` : "";
+        if (qNo.includes(key)) return `${label}No`;
+        if (qYes.includes(key)) return `${label}Yes (${valueText(f)})`;
+        return valueText(f) ? `${label}${valueText(f)}` : "";
+      };
+      const value = q.fields.map(part).filter(Boolean).join("; ");
       const only = q.fields.length === 1 ? q.fields[0] : null;
-      const single = only && only.kind !== "multi" && only.kind !== "url" && valueText(only) ? { field: only.name, value: valueText(only) } : undefined;
+      const declined = only ? qNo.includes(`${q.index}:${only.name}`) : false;
+      const single = only && !declined && only.kind !== "multi" && only.kind !== "url" && valueText(only) ? { field: only.name, value: valueText(only) } : undefined;
       return { index: q.index, question: q.text, answer: text || value || "Confirmed", ...(single ? { fieldSet: single } : {}) };
     });
     const confirmations: PromptResult["confirmations"] = gate.unsure
@@ -695,17 +792,32 @@ function LiveEntry({
                       {q.fields.map((f) => (
                         <div className="gate-inline" key={f.name}>
                           {q.fields.length > 1 && <span className="gate-label">{f.name}</span>}
-                          {gateEditor(f, () => touchQuestion(q.index, f.name))}
+                          {fieldBlock(q, f, q.text, () => touchQuestion(q.index, f.name), `${q.index}:${f.name}`)}
                         </div>
                       ))}
-                      <div className="gate-answer-row">
-                        <input className="answer-input wide" aria-label={`Answer to question ${q.index + 1}`} placeholder="Answer" value={qText[q.index] ?? ""} maxLength={1000} onChange={(event) => setQText({ ...qText, [q.index]: event.target.value })} />
-                        {q.fields.length > 0 && (
-                          <button type="button" className="text-button" aria-pressed={questionDone(q)} onClick={() => setQDone((done) => confirmOnce(done, q.index))}>
-                            {questionDone(q) ? "Confirmed ✓" : "Confirm"}
-                          </button>
-                        )}
-                      </div>
+                      {(() => {
+                        const yesNo = q.fields.some((f) => {
+                          const proposal = detectProposal(q.text, f);
+                          return proposal && proposal.kind !== "choice";
+                        });
+                        const showInput = !yesNo || qNote.includes(q.index) || Boolean(qText[q.index]);
+                        return (
+                          <div className="gate-answer-row">
+                            {showInput ? (
+                              <input className="answer-input wide" aria-label={`Answer to question ${q.index + 1}`} placeholder={yesNo ? "Note" : "Answer"} value={qText[q.index] ?? ""} maxLength={1000} onChange={(event) => setQText({ ...qText, [q.index]: event.target.value })} />
+                            ) : (
+                              <button type="button" className="text-button" onClick={() => setQNote((list) => (list.includes(q.index) ? list : [...list, q.index]))}>
+                                Add note
+                              </button>
+                            )}
+                            {q.fields.length > 0 && !yesNo && (
+                              <button type="button" className="text-button" aria-pressed={questionDone(q)} onClick={() => setQDone((done) => confirmOnce(done, q.index))}>
+                                {questionDone(q) ? "Confirmed ✓" : "Confirm"}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </li>
                   ))}
                 </ol>
@@ -721,13 +833,15 @@ function LiveEntry({
                         {u.field.name}: <span className="gate-current">{valueText(u.field) || "empty"}</span>
                       </span>
                       {valueText(u.field) && (
-                        <button type="button" className="text-button" aria-pressed={unsureDone(u)} onClick={() => setUDone(uDone.includes(u.field.name) ? uDone.filter((n) => n !== u.field.name) : [...uDone, u.field.name])}>
+                        <button type="button" className="text-button" aria-pressed={unsureDone(u)} onClick={() => markUnsure(u.field.name)}>
                           {unsureDone(u) ? "Looks right ✓" : "Looks right"}
                         </button>
                       )}
                     </div>
                     {u.reason && <p className="gate-question">{u.reason}</p>}
-                    {gateEditor(u.field, () => markUnsure(u.field.name))}
+                    {valueText(u.field)
+                      ? fieldBlock(null, u.field, u.reason ?? "", () => markUnsure(u.field.name), `u:${u.field.name}`, true)
+                      : gateEditor(u.field, () => markUnsure(u.field.name))}
                   </div>
                 ))}
               </section>

@@ -319,3 +319,65 @@ test("Confirm is one-way: confirming twice never un-marks the answer", async () 
   assert.deepEqual(confirmOnce(confirmOnce([], 1), 1), [1]);
   assert.deepEqual(confirmOnce([0, 1], 0), [0, 1]);
 });
+
+test("proposal detection: add X, A or B, no value, whole words only, case-insensitive", async () => {
+  const { detectProposal } = await import("./review-proposal");
+  const caps = buildEditSchema({ Capabilities: { type: "multi_select", multi_select: { options: ["Creative technology", "Digital product design", "Product design", "Web design", "Identity systems", "Type design"].map((name) => ({ name })) } }, Type: sel("Person", "Studio", "Agency"), Size: sel("1", "2–10"), Rating: sel("1", "2", "3", "4", "5") });
+  const field = (name: string) => caps.find((f) => f.name === name)!;
+  assert.deepEqual(detectProposal("Capabilities: add Creative technology?", field("Capabilities")), { kind: "add", field: field("Capabilities"), values: ["Creative technology"] });
+  assert.equal(detectProposal("add creative TECHNOLOGY?", field("Capabilities"))?.values[0], "Creative technology", "case-insensitive");
+  const choice = detectProposal("Web design or Identity systems?", field("Capabilities"));
+  assert.deepEqual([choice?.kind, choice?.values], ["choice", ["Web design", "Identity systems"]]);
+  assert.deepEqual([detectProposal("Person or Studio?", field("Type"))?.kind, detectProposal("Person or Studio?", field("Type"))?.values], ["choice", ["Person", "Studio"]]);
+  assert.equal(detectProposal("Type?", field("Type")), null, "a field with no value is not a proposal");
+  assert.equal(detectProposal("Capabilities?", field("Capabilities")), null);
+  assert.equal(detectProposal("Is this a Personal project?", field("Type")), null, "an option inside a longer word never matches");
+  assert.equal(detectProposal("Studios in Berlin?", field("Type")), null);
+  assert.equal(detectProposal("Rating 4?", field("Rating")), null, "judgment fields are never proposed");
+  assert.equal(detectProposal("Size 1?", field("Size")), null, "digits alone are not proposals");
+  assert.deepEqual(detectProposal("add Digital product design?", field("Capabilities"))?.values, ["Digital product design"], "the longer option wins over the one it contains");
+  assert.equal(detectProposal("remove Web design?", field("Capabilities")), null, "remove is not an add");
+});
+
+test("Yes adds without removing existing values; No changes nothing", async () => {
+  const { applyProposal, detectProposal } = await import("./review-proposal");
+  const field = buildEditSchema({ Capabilities: { type: "multi_select", multi_select: { options: ["Creative technology", "Web design"].map((name) => ({ name })) } }, Type: sel("Person", "Studio") });
+  const caps = field.find((f) => f.name === "Capabilities")!;
+  const proposal = detectProposal("add Creative technology?", caps)!;
+  assert.deepEqual(applyProposal(["Web design"], proposal), ["Web design", "Creative technology"]);
+  assert.deepEqual(applyProposal(["Creative technology"], proposal), ["Creative technology"], "no duplicates");
+  assert.deepEqual(applyProposal(null, proposal), ["Creative technology"]);
+  const type = field.find((f) => f.name === "Type")!;
+  assert.equal(applyProposal("Person", detectProposal("Studio?", type)!), "Studio", "a select takes the value");
+  // No: the prompt drops its pending value, so the entry's own payload is untouched.
+  const entry = entryOf(page({ Capabilities: { type: "multi_select", multi_select: [{ name: "Web design" }] } }));
+  assert.deepEqual(editPayload(field, entry, {}), {}, "No leaves the field as it is");
+  assert.deepEqual(editPayload(field, entry, { Capabilities: applyProposal(entry.capabilities, proposal) }), { Capabilities: ["Web design", "Creative technology"] });
+});
+
+test("the full option list shows only after Edit", async () => {
+  const { detectProposal, fieldView } = await import("./review-proposal");
+  const fields = buildEditSchema({
+    Capabilities: { type: "multi_select", multi_select: { options: Array.from({ length: 27 }, (_, i) => ({ name: i === 0 ? "Creative technology" : `Capability ${i}` })) } },
+    Size: sel("100+", "1", "2–10", "11–40", "41–100", "Unknown", "x"),
+    "Work Status": sel("Freelance", "Employed", "Studio", "Unknown"),
+    Autonomy: sel("1", "2", "3", "4", "5"),
+    Website: { type: "url" },
+  });
+  const f = (name: string) => fields.find((x) => x.name === name)!;
+  const proposal = detectProposal("add Creative technology?", f("Capabilities"));
+  assert.equal(fieldView(f("Capabilities"), proposal, false).mode, "yesno");
+  assert.equal(fieldView(f("Capabilities"), null, false).mode, "current", "a multi-select with no proposal shows only its current values");
+  assert.equal(fieldView(f("Capabilities"), proposal, true).mode, "editor", "Edit opens the full list");
+  assert.equal(fieldView(f("Size"), null, false).mode, "current", "a long select shows its current value");
+  assert.equal(fieldView(f("Work Status"), null, false).mode, "compact", "short selects stay a compact row");
+  assert.equal(fieldView(f("Autonomy"), null, false).mode, "compact");
+  assert.equal(fieldView(f("Website"), null, false).mode, "compact");
+  for (const view of [fieldView(f("Capabilities"), proposal, false), fieldView(f("Capabilities"), null, false)]) assert.notEqual(view.mode, "editor");
+});
+
+test("a question that leads with the field name and a colon names that field", async () => {
+  const { questionFields } = await import("./review-approve");
+  assert.deepEqual(questionFields("Type: Person or Studio?", schema).map((f) => f.name), ["Type"]);
+  assert.deepEqual(questionFields("Is this a type design studio?", schema).map((f) => f.name), [], "the word type alone does not name the field");
+});

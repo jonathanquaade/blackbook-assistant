@@ -129,7 +129,7 @@ const FIELD_HINTS: [string, RegExp][] = [
   ["Worked Together", /\bworked together\b/i],
   ["Work With?", /\bwork with\b/i],
   ["Capabilities", /\bcapabilit(y|ies)\b/i],
-  ["Type", /\btype\s*\?/i],
+  ["Type", /\btype\b\s*[:?]/i],
   ["Country", /\b(country|location)\b/i],
   ["Location", /\b(country|location)\b/i],
   ["Size", /\bsize\b/i],
