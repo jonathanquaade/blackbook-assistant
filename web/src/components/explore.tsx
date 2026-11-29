@@ -85,6 +85,7 @@ export function Explore({
   const [selected, setSelected] = useState<Profile | null>(null);
   const { collections, update: updateCollections } = useCollections();
   const [selection, setSelection] = useState("all");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [naming, setNaming] = useState(false);
   const [newName, setNewName] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -153,8 +154,63 @@ export function Explore({
     else setMuted([...muted, term]);
   }
 
+  const filtersButton = (
+        <button
+            className={`button small secondary ${showFilters ? "is-active" : ""}`}
+            onClick={() => setShowFilters(!showFilters)}
+            aria-expanded={showFilters}
+            aria-controls="explore-filters"
+          >
+            <SlidersHorizontal size={13} />
+            Filters
+            {filterCount > 0 && (
+              <span className="filter-count">{filterCount}</span>
+            )}
+            <ChevronDown size={12} />
+          </button>
+  );
+  const searchOpenOrQuery = searchOpen || input.length > 0;
+  const title = selection === "all" ? "Shortlist" : (collections.find((item) => item.id === selection)?.name ?? "Shortlist");
+
   const body = (
     <div className="explore-page page-enter">
+      {shortlistOnly ? (
+        <div className="shortlist-bar">
+          <h2>
+            <span className="bar-title">{title}</span> <span>{results.length}</span>
+          </h2>
+          <div className="bar-actions">
+            {searchOpenOrQuery ? (
+              <form className="bar-search" onSubmit={submit}>
+                <Search size={14} />
+                <input
+                  id="brief-search"
+                  ref={inputRef}
+                  autoFocus
+                  aria-label="Search shortlist"
+                  placeholder="Search"
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      search("");
+                      setSearchOpen(false);
+                    }
+                  }}
+                  onBlur={() => !input && setSearchOpen(false)}
+                  maxLength={500}
+                />
+              </form>
+            ) : (
+              <button className="icon-button" aria-label="Search" title="Search" onClick={() => setSearchOpen(true)}>
+                <Search size={15} />
+              </button>
+            )}
+            {filtersButton}
+          </div>
+        </div>
+      ) : (
+        <>
       <form className="brief-box" onSubmit={submit}>
         <Search size={15} />
         <input
@@ -167,14 +223,14 @@ export function Explore({
           maxLength={500}
         />
       </form>
-      {!shortlistOnly && (
-        <div className="suggestions">
+      <div className="suggestions">
           {examples.map((example) => (
             <button key={example} onClick={() => search(example)}>
               {example}
             </button>
           ))}
         </div>
+        </>
       )}
       {interpreted.length > 0 && (
         <div className="interpretation">
@@ -194,6 +250,7 @@ export function Explore({
           </button>
         </div>
       )}
+      {!shortlistOnly && (
       <div className="gallery-heading">
         <div>
           <h2>
@@ -202,34 +259,10 @@ export function Explore({
           </h2>
         </div>
         <div className="gallery-controls">
-          <label className="include-review">
-            <input
-              type="checkbox"
-              checked={filters.includeNeedsReview}
-              onChange={(event) =>
-                setFilters({
-                  ...filters,
-                  includeNeedsReview: event.target.checked,
-                })
-              }
-            />{" "}
-            Include Needs Review
-          </label>
-          <button
-            className={`button small secondary ${showFilters ? "is-active" : ""}`}
-            onClick={() => setShowFilters(!showFilters)}
-            aria-expanded={showFilters}
-            aria-controls="explore-filters"
-          >
-            <SlidersHorizontal size={13} />
-            Filters
-            {filterCount > 0 && (
-              <span className="filter-count">{filterCount}</span>
-            )}
-            <ChevronDown size={12} />
-          </button>
+          {filtersButton}
         </div>
       </div>
+      )}
       {showFilters && (
         <div id="explore-filters" className="filter-panel">
           <label>
