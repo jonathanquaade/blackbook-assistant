@@ -148,6 +148,11 @@ async function main() {
     const reviewHtml = await review.text();
     check(review.status === 200, `/review with credentials returns 200 (${review.status})`);
     check(!reviewHtml.includes("This page couldn"), "/review does not render the error page");
+    const shortlistUnauth = await fetch(`${base}/shortlist`, { redirect: "manual" });
+    check(shortlistUnauth.status === 401, `/shortlist without credentials is refused (${shortlistUnauth.status})`);
+    check(Boolean(shortlistUnauth.headers.get("www-authenticate")), "/shortlist asks for Basic auth (WWW-Authenticate)");
+    const shortlist = await fetch(`${base}/shortlist`, { headers: { authorization: auth }, redirect: "manual" });
+    check(shortlist.status === 200, `/shortlist with credentials returns 200 (${shortlist.status})`);
     for (const api of ["/api/review", "/api/review/schema", "/api/review-media?page=00000000-0000-0000-0000-000000000001&file=a.jpg"]) {
       const denied = await fetch(`${base}${api}`, { redirect: "manual" });
       check(denied.status === 401, `${api.split("?")[0]} without credentials is refused (${denied.status})`);
