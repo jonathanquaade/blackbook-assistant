@@ -11,6 +11,12 @@ export interface Decision {
   note: string;
   at: string;
   edits?: EditValues;
+  /**
+   * What the entry's local edits, answers, confirmations and "know them" text were just before an approval
+   * through "Before you approve". Undo puts them back, so a Yes tapped in the prompt does not outlive an undone
+   * approval. Keys absent here mean "there was none".
+   */
+  snapshot?: { edits?: EditValues; answers?: Record<string, Answer>; confirmed?: Record<string, Answer>; know?: Answer };
 }
 /**
  * An answer to one of the agent's open questions, in Jonathan's words. Shaped so stage 3 can send it to
@@ -56,8 +62,25 @@ export function undo(state: QueueState): { state: QueueState; id: string | null 
   const id = state.history.at(-1);
   if (!id) return { state, id: null };
   const decisions = { ...state.decisions };
+  const snapshot = decisions[id]?.snapshot;
   delete decisions[id];
-  return { state: { ...state, decisions, history: state.history.slice(0, -1) }, id };
+  let next: QueueState = { ...state, decisions, history: state.history.slice(0, -1) };
+  if (snapshot) {
+    const restore = <T,>(table: Record<string, T>, value: T | undefined) => {
+      const copy = { ...table };
+      if (value === undefined) delete copy[id];
+      else copy[id] = value;
+      return copy;
+    };
+    next = {
+      ...next,
+      edits: restore(next.edits, snapshot.edits),
+      answers: restore(next.answers, snapshot.answers),
+      confirmed: restore(next.confirmed, snapshot.confirmed),
+      know: restore(next.know, snapshot.know),
+    };
+  }
+  return { state: next, id };
 }
 
 export function saveEdits(state: QueueState, id: string, edits: EditValues): QueueState {

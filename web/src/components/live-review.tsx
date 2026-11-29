@@ -11,7 +11,7 @@ import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, t
 import { setLiveReviewCount } from "@/lib/review-count";
 import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
-import { applyProposal, detectProposal, fieldView } from "@/lib/review-proposal";
+import { applyProposal, detectChoice, detectProposal, fieldView } from "@/lib/review-proposal";
 import { Modal } from "./modal";
 
 const KEY = "blackbook.shadow-review.v2";
@@ -466,8 +466,8 @@ function LiveEntry({
   };
   /** The compact control for a field a question (or an unsure reason) names. The full list shows only after Edit. */
   const fieldBlock = (q: PromptQuestion | null, f: EditField, text: string, touch: () => void, key: string, unsure = false) => {
-    const proposal = detectProposal(text, f);
-    const base = fieldView(f, unsure && proposal?.kind !== "choice" ? null : proposal, fEdit.includes(key));
+    const proposal = unsure ? detectChoice(text, f) : detectProposal(text, f);
+    const base = fieldView(f, proposal, fEdit.includes(key));
     // Unsure fields show their current value with Looks right and Edit; only alternatives become pills.
     const view = unsure && base.mode === "compact" ? ({ mode: "current" } as const) : base;
     const edit = () => setFEdit((list) => addKey(list, key));

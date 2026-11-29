@@ -159,9 +159,11 @@ export interface PromptResult {
   know: string;
 }
 export function approvePrompt(state: QueueState, entryId: string, result: PromptResult): QueueState {
+  const snapshot = { edits: state.edits[entryId], answers: state.answers[entryId], confirmed: state.confirmed[entryId], know: state.know[entryId] };
   let next = saveEdits(state, entryId, result.payload);
   for (const item of result.answers) next = answerQuestion(next, entryId, item.index, item.question, item.answer, item.fieldSet);
   for (const item of result.confirmations) next = confirmField(next, entryId, item.field, item.reason, item.value, item.looksRight);
   if (result.know.trim()) next = setKnow(next, entryId, result.know);
-  return decide(next, entryId, "approve", "");
+  const decided = decide(next, entryId, "approve", "");
+  return { ...decided, decisions: { ...decided.decisions, [entryId]: { ...decided.decisions[entryId], snapshot } } };
 }
