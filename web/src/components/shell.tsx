@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Bookmark, CheckCheck, Compass, Moon, Plus, Sun, X } from "lucide-react";
+import { BookOpen, Bookmark, CheckCheck, Compass, Moon, Plus, RotateCcw, Sun, X } from "lucide-react";
 import { submissions } from "@/lib/fixtures";
 import { decisionFor, isReady } from "@/lib/workspace";
 import { AddDialog } from "./add-dialog";
@@ -42,68 +42,53 @@ export function Shell({ children, liveEnabled }: { children: ReactNode; liveEnab
   }
   return (
     <div className="workspace-shell">
-      <aside className="sidebar">
-        <Link href="/explore" className="brand" aria-label="Blackbook home">
-          <span className="brand-mark">
-            <BookOpen size={19} />
-          </span>
-          blackbook<span className="brand-dot">.</span>
+      <aside className="rail">
+        <Link href="/explore" className="rail-logo" aria-label="Blackbook home" data-tip="Blackbook">
+          <BookOpen size={18} />
         </Link>
-        <nav aria-label="Main navigation">
+        <nav aria-label="Main navigation" className="rail-nav">
           <Link
             href="/explore"
-            className={view === "Explore" ? "nav-item active" : "nav-item"}
+            className={view === "Explore" ? "rail-item active" : "rail-item"}
             aria-current={view === "Explore" ? "page" : undefined}
+            aria-label="Explore"
+            data-tip="Explore"
           >
             <Compass size={17} />
-            <span>Explore</span>
           </Link>
           <Link
             href="/shortlist"
-            className={view === "Shortlist" ? "nav-item active" : "nav-item"}
+            className={view === "Shortlist" ? "rail-item active" : "rail-item"}
             aria-current={view === "Shortlist" ? "page" : undefined}
+            aria-label={state.shortlist.length > 0 ? `Shortlist, ${state.shortlist.length} saved` : "Shortlist"}
+            data-tip="Shortlist"
           >
             <Bookmark size={17} />
-            <span>Shortlist</span>
-            {state.shortlist.length > 0 && (
-              <span className="nav-count">{state.shortlist.length}</span>
-            )}
           </Link>
           <Link
             href="/review"
-            className={view === "Review" ? "nav-item active" : "nav-item"}
+            className={view === "Review" ? "rail-item active" : "rail-item"}
             aria-current={view === "Review" ? "page" : undefined}
+            aria-label={hydrated ? `Review, ${readyCount} waiting` : "Review"}
+            data-tip="Review"
           >
             <CheckCheck size={17} />
-            <span>Review</span>
-            <span className="nav-count">{hydrated ? readyCount : "…"}</span>
+            {hydrated && readyCount > 0 && <span className="rail-badge">{readyCount}</span>}
           </Link>
+          <button className="rail-item" aria-label="Add for review" data-tip="Add for review" onClick={() => setAddOpen(true)}>
+            <Plus size={17} />
+          </button>
         </nav>
-        <button
-          className="sidebar-add"
-          aria-label="Add for review"
-          title="Add for review"
-          onClick={() => setAddOpen(true)}
-        >
-          <Plus size={15} /> Add for review
-        </button>
-        <div className="sidebar-bottom">
-          <button
-            className="icon-button theme-toggle"
-            onClick={toggleTheme}
-            aria-label="Toggle color theme"
-          >
+        <div className="rail-bottom">
+          {!liveEnabled && (
+            <button className="rail-item" aria-label="Reset demo" data-tip="Reset demo" onClick={() => setResetOpen(true)}>
+              <RotateCcw size={16} />
+            </button>
+          )}
+          <button className="rail-item theme-toggle" onClick={toggleTheme} aria-label="Toggle color theme" data-tip="Theme">
             <Moon className="moon-icon" size={16} />
             <Sun className="sun-icon" size={16} />
           </button>
-          {!liveEnabled && (
-            <button
-              className="sidebar-utility"
-              onClick={() => setResetOpen(true)}
-            >
-              Reset demo
-            </button>
-          )}
         </div>
       </aside>
       <div className="main-column">
