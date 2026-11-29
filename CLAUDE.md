@@ -352,7 +352,7 @@ Inventory:
 - scrape.py — portfolio images with per-platform strategies (Squarespace,
   Framer, Figma oEmbed, WordPress, generic), content-hash dedupe, banner traps
   documented. --probe to inspect before downloading.
-- keeper.py merge-options FIELD @mapping.json [--apply] [--delete] [--only ID] [--limit N] —
+- keeper.py merge-options FIELD @mapping.json [--apply] [--delete] [--only ID] [--limit N]:
   merge duplicate select/multi-select options (per-row rewrite, dedupe, then drop old
   options once unused). Dry run by default. Used 2026-11-29: Location 73 -> 57, Size 9 -> 6.
 - backup_db.py — full DB export; runs daily in CI; run manually before bulk ops.
