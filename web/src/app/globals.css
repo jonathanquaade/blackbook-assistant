@@ -6,12 +6,13 @@
   --sidebar: rgb(248 248 248);
   --ground: rgb(237 237 237);
   --text: rgb(25 25 25);
-  --muted: rgb(25 25 25 / 0.56);
-  --subtle: rgb(25 25 25 / 0.4);
+  --muted: rgb(25 25 25 / 0.66);
+  --subtle: rgb(25 25 25 / 0.62);
   --line: rgb(0 0 0 / 0.08);
   --line-2: rgb(0 0 0 / 0.06);
   --soft: rgb(0 0 0 / 0.04);
   --accent: rgb(49 124 255);
+  --accent-text: rgb(10 85 210);
   --accent-soft: rgb(49 124 255 / 0.08);
   --green: rgb(0 165 88);
   --green-soft: rgb(0 165 88 / 0.1);
@@ -26,12 +27,13 @@
   --sidebar: rgb(25 25 25);
   --ground: rgb(15 15 15);
   --text: rgb(255 255 255 / 0.9);
-  --muted: rgb(255 255 255 / 0.52);
-  --subtle: rgb(255 255 255 / 0.4);
+  --muted: rgb(255 255 255 / 0.6);
+  --subtle: rgb(255 255 255 / 0.52);
   --line: rgb(255 255 255 / 0.08);
   --line-2: rgb(255 255 255 / 0.04);
   --soft: rgb(255 255 255 / 0.06);
   --accent: rgb(73 176 255);
+  --accent-text: rgb(73 176 255);
   --accent-soft: rgb(73 176 255 / 0.12);
   --green: rgb(0 236 126);
   --green-soft: rgb(0 236 126 / 0.1);
@@ -149,7 +151,7 @@ small {
   color: var(--muted);
 }
 .text-button {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 11px;
   padding: 3px 0;
 }
@@ -338,48 +340,6 @@ small {
   margin-left: -8px;
   color: #6d8f9e;
 }
-.workspace-switch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 30px 2px 25px;
-  padding: 9px 6px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  font-size: 10px;
-  background: var(--panel);
-}
-.workspace-switch > span:nth-child(2) {
-  flex: 1;
-  font-weight: 500;
-}
-.workspace-switch small {
-  display: block;
-  font-weight: 400;
-  font-size: 9px;
-  color: var(--muted);
-  margin-top: 1px;
-}
-.workspace-icon {
-  width: 25px;
-  height: 25px;
-  border-radius: 5px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  display: grid;
-  place-items: center;
-  font-family: Georgia, serif;
-  font-style: italic;
-  font-size: 16px;
-}
-.nav-label {
-  font-size: 9px;
-  color: var(--subtle);
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  padding-left: 12px;
-  margin-bottom: 9px;
-}
 .sidebar nav {
   display: flex;
   flex-direction: column;
@@ -399,17 +359,12 @@ small {
 }
 .nav-item.active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 500;
 }
 .nav-item:hover:not(.active) {
   background: var(--soft);
   color: var(--text);
-}
-.nav-shortcut {
-  font-size: 9px;
-  color: var(--subtle);
-  letter-spacing: 0.03em;
 }
 .nav-count {
   padding: 0 5px;
@@ -445,36 +400,6 @@ small {
   padding: 12px 4px 4px;
   border-top: 1px solid var(--line);
 }
-.keeper-note {
-  border-top: 1px solid var(--line);
-  padding: 20px 10px 15px;
-  margin-top: 30px;
-}
-.keeper-spark {
-  display: block;
-  color: #7995a5;
-  font-size: 27px;
-  margin-bottom: 5px;
-  line-height: 1.2;
-}
-.keeper-note strong {
-  font-size: 11px;
-  font-weight: 500;
-}
-.keeper-note p {
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.8;
-  margin-top: 5px;
-}
-.keeper-note button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--accent);
-  font-size: 10px;
-  padding: 8px 0 0;
-}
 .sidebar-utility {
   display: flex;
   align-items: center;
@@ -485,29 +410,6 @@ small {
 }
 .sidebar-utility:hover {
   color: var(--text);
-}
-.owner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-top: 1px solid var(--line);
-  margin: 15px -15px 0;
-  padding: 16px 14px;
-  font-size: 10px;
-}
-.owner > div {
-  flex: 1;
-}
-.owner small {
-  display: block;
-  font-size: 9px;
-  color: var(--muted);
-}
-.owner-avatar {
-  width: 29px;
-  height: 29px;
-  background: #d9e1e4;
-  color: #5a6e77;
 }
 .main-column {
   margin-left: 216px;
@@ -552,35 +454,6 @@ small {
   gap: 5px;
   color: var(--muted);
   font-size: 10px;
-}
-.preview-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 15px;
-  padding: 7px 35px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 10px;
-  background: var(--panel);
-}
-.preview-strip > span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.preview-strip strong {
-  font-weight: 500;
-  color: var(--accent);
-}
-.preview-strip button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10px;
-  white-space: nowrap;
-  color: var(--accent);
 }
 main {
   flex: 1;
@@ -788,7 +661,7 @@ main {
   padding: 4px 7px;
   border-radius: 4px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 10px;
   text-transform: capitalize;
 }
@@ -836,7 +709,7 @@ main {
 }
 .filter-count {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   padding: 0 4px;
   border-radius: 3px;
   font-size: 9px;
@@ -1760,7 +1633,7 @@ main {
 }
 .review-tabs button.selected {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 500;
 }
 .review-tabs button > span {
@@ -2246,7 +2119,7 @@ main {
   display: flex;
   align-items: flex-start;
   gap: 5px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 9px;
   padding: 8px;
   background: var(--accent-soft);
@@ -2745,22 +2618,6 @@ main {
   .brand {
     font-size: 21px;
   }
-  .workspace-switch {
-    font-size: 9px;
-    gap: 6px;
-  }
-  .workspace-switch small {
-    font-size: 8px;
-  }
-  .workspace-switch > svg {
-    display: none;
-  }
-  .owner {
-    margin-left: -12px;
-    margin-right: -12px;
-    padding-left: 12px;
-    padding-right: 12px;
-  }
   .main-column {
     margin-left: 190px;
     width: calc(100% - 190px);
@@ -2770,9 +2627,6 @@ main {
   }
   .topbar {
     padding: 0 26px;
-  }
-  .preview-strip {
-    padding: 7px 26px;
   }
   .profile-grid {
     gap: 14px;
@@ -2932,29 +2786,26 @@ main {
     font-size: 22px;
     padding: 0;
   }
-  .workspace-switch,
-  .nav-label,
-  .sidebar-add,
-  .keeper-note,
-  .sidebar-utility,
-  .owner > div {
+  .sidebar-utility {
     display: none;
   }
-  .sidebar-bottom {
+  .sidebar-add {
+    order: 1;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
     margin: 0 0 0 auto;
-    order: 0;
-  }
-  .owner {
     padding: 0;
-    margin: 0;
-    border: 0;
-    gap: 9px;
-    flex-direction: row-reverse;
+    font-size: 0;
+    gap: 0;
+    justify-content: center;
+    border: 1px solid var(--line);
+    border-radius: 999px;
   }
-  .owner-avatar {
-    width: 28px;
-    height: 28px;
-    font-size: 9px;
+  .sidebar-bottom {
+    order: 1;
+    margin: 0 0 0 8px;
+    padding: 0;
   }
   .sidebar nav {
     flex-direction: row;
@@ -2976,9 +2827,6 @@ main {
   }
   .nav-item > span:nth-child(2) {
     flex: none;
-  }
-  .nav-shortcut {
-    display: none;
   }
   .nav-count {
     font-size: 9px;
@@ -3009,33 +2857,6 @@ main {
   .topbar-actions > .button {
     font-size: 10px;
     padding: 3px 7px;
-  }
-  .preview-strip {
-    padding: 7px 20px;
-    font-size: 9px;
-    line-height: 1.5;
-    gap: 4px;
-    align-items: flex-start;
-  }
-  .preview-strip > span {
-    gap: 4px;
-    display: block;
-  }
-  .preview-strip > span > svg {
-    display: inline-block;
-    vertical-align: middle;
-    margin-right: 4px;
-  }
-  .preview-strip strong {
-    margin-right: 4px;
-  }
-  .preview-strip > button {
-    font-size: 9px;
-    flex-shrink: 0;
-    margin-top: 1px;
-  }
-  .preview-strip > button > svg {
-    display: none;
   }
   .explore-page {
     padding: 29px 20px 0;
@@ -3496,12 +3317,6 @@ main {
   .save-button svg {
     width: 15px;
   }
-  .preview-strip {
-    font-size: 8px;
-  }
-  .preview-strip > button {
-    font-size: 8px;
-  }
   .decision-buttons .decision-button {
     font-size: 10px;
     padding: 11px 8px;
@@ -3600,16 +3415,6 @@ main {
   .topbar {
     display: none;
   }
-  .preview-strip {
-    flex-direction: row;
-    flex-wrap: nowrap;
-    align-items: center;
-    min-height: 44px;
-    padding: 0 14px;
-  }
-  .preview-strip > button {
-    margin-top: 0;
-  }
   .review-page {
     padding-top: 8px;
   }
@@ -3681,9 +3486,6 @@ main {
   .sidebar-bottom {
     order: 3;
     margin: 0;
-  }
-  .sidebar .owner-avatar {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3779,6 +3581,7 @@ main {
 }
 
 /* Minimal visual direction: flat, hairline, quiet chrome; the work is the hero. */
+@media (min-width: 761px) {
 .sidebar {
   width: 200px;
   padding: 22px 10px 0;
@@ -3834,6 +3637,7 @@ main {
   padding: 7px 10px;
   font-size: 13px;
 }
+}
 .sidebar-bottom {
   border-top: 0;
 }
@@ -3873,4 +3677,10 @@ main {
 }
 .profile-card {
   border-color: var(--line);
+}
+
+.preview-strip {
+  padding: 8px 35px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
 }

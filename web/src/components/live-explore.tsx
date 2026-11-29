@@ -149,7 +149,7 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
           />
         </div>
         <div className="brief-bottom">
-          <span />
+          <span>{data?.mode === "keyword" && <small>Keyword search</small>}</span>
           <button type="submit" className="search-submit" aria-label="Search Blackbook">
             <ArrowUp size={17} />
           </button>
