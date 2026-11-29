@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
 import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
-import { approveAttempt, approveWith, gateComplete, questionFor, questionList } from "@/lib/review-approve";
+import { approveAttempt, approveWith, canApprove, type SchemaStatus, gateComplete, questionFor, questionList } from "@/lib/review-approve";
 import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, type QueueState } from "@/lib/review-queue";
 import { setLiveReviewCount } from "@/lib/review-count";
 import { Modal } from "./modal";
@@ -62,6 +62,7 @@ export function LiveReview() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [schema, setSchema] = useState<EditField[]>([]);
+  const [schemaStatus, setSchemaStatus] = useState<SchemaStatus>("loading");
   const busy = useRef(false);
   const { state, update } = useQueue();
 
@@ -92,13 +93,22 @@ export function LiveReview() {
     if (nextOffset !== null && index >= entries.length - 3) void loadMore(nextOffset);
   }, [index, entries.length, nextOffset, loadMore]);
 
-  useEffect(() => {
-    // The edit field set and options come from the Notion schema; without it Edit is simply not offered.
+  const loadSchema = useCallback(() => {
+    // The edit field set and options come from the Notion schema. Approve stays disabled until it is ok.
+    setSchemaStatus("loading");
     fetch("/api/review/schema", { cache: "no-store" })
-      .then((response) => (response.ok ? (response.json() as Promise<{ fields: EditField[] }>) : null))
-      .then((data) => data && setSchema(data.fields))
-      .catch(() => undefined);
+      .then((response) => (response.ok ? (response.json() as Promise<{ fields: EditField[] }>) : Promise.reject(new Error(String(response.status)))))
+      .then((data) => {
+        setSchema(data.fields);
+        setSchemaStatus("ok");
+      })
+      .catch(() => setSchemaStatus("error"));
   }, []);
+  useEffect(() => {
+    // The schema API is an external system, so an effect is the right place.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadSchema();
+  }, [loadSchema]);
 
   const entry = entries[index];
   const ids = useMemo(() => entries.map((item) => item.id), [entries]);
@@ -135,6 +145,8 @@ export function LiveReview() {
           key={entry.id}
           entry={entry}
           schema={schema}
+          schemaStatus={schemaStatus}
+          onRetrySchema={loadSchema}
           edits={state.edits[entry.id]}
           decided={decided ? `${LABEL[decided.action]} (would set ${WOULD_SET[decided.action]})` : null}
           onSaveEdits={(edits) => update((current) => saveEdits(current, entry.id, edits))}
@@ -207,6 +219,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 function LiveEntry({
   entry: original,
   schema,
+  schemaStatus,
+  onRetrySchema,
   edits,
   decided,
   onSaveEdits,
@@ -216,6 +230,8 @@ function LiveEntry({
 }: {
   entry: ReviewEntry;
   schema: EditField[];
+  schemaStatus: SchemaStatus;
+  onRetrySchema: () => void;
   edits?: EditValues;
   decided: string | null;
   onSaveEdits: (edits: EditValues) => void;
@@ -250,7 +266,8 @@ function LiveEntry({
     if (editing) return;
     setError("");
     if (action === "approve") {
-      const attempt = schema.length > 0 ? approveAttempt(schema, original, edits) : ({ kind: "approve" } as const);
+      if (!canApprove(schemaStatus)) return;
+      const attempt = approveAttempt(schema, original, edits);
       if (attempt.kind === "prompt") {
         setGateValues({});
         setGate({ missing: attempt.missing, optional: attempt.optional });
@@ -421,12 +438,20 @@ function LiveEntry({
               <RotateCcw size={17} />
               <span>Request changes</span>
             </button>
-            <button className="decision-button approve" disabled={editing} title="Approve (A)" onClick={() => choose("approve")}>
+            <button className="decision-button approve" disabled={editing || !canApprove(schemaStatus)} title={canApprove(schemaStatus) ? "Approve (A)" : "Waiting for fields"} onClick={() => choose("approve")}>
               <Check size={19} />
               <span>Approve</span>
             </button>
           </div>
           {editing && <p>Save or cancel your edits first.</p>}
+          {schemaStatus === "error" && (
+            <p className="schema-error" role="alert">
+              Couldn’t load fields.{" "}
+              <button className="text-button" onClick={onRetrySchema}>
+                Retry
+              </button>
+            </p>
+          )}
           {nav}
         </div>
       </div>

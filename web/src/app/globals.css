@@ -4020,3 +4020,13 @@ main {
 .segmented button {
   min-width: 36px;
 }
+.panel-questions ol {
+  list-style: decimal;
+}
+.schema-error {
+  color: var(--danger-text);
+  font-size: 12px;
+}
+.schema-error .text-button {
+  color: var(--accent-text);
+}

@@ -17,6 +17,10 @@ export function isMissing(name: string, value: unknown) {
   return isEmpty(value) || (name === "Work With?" && value === "Unvetted");
 }
 
+export type SchemaStatus = "loading" | "ok" | "error";
+/** The gate fails closed: without the live schema we cannot know what is missing, so nothing is approved. */
+export const canApprove = (status: SchemaStatus) => status === "ok";
+
 export type ApproveAttempt = { kind: "approve" } | { kind: "prompt"; missing: EditField[]; optional: EditField[] };
 
 /** Only schema fields can be asked for; a required property the schema lacks cannot be filled and never blocks. */

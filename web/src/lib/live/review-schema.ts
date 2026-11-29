@@ -59,7 +59,7 @@ export function entryValue(entry: ReviewEntry, name: string): EditValue {
     case "Country":
     case "Location": return entry.countries;
     case "Size": return entry.size;
-    case "Work Status": return entry.workStatus || null;
+    case "Work Status": return entry.workStatus;
     case "Autonomy": return entry.autonomy;
     case "Rating": return entry.rating;
     case "Familiarity": return entry.familiarity;
@@ -124,11 +124,11 @@ export function mergeEdits(entry: ReviewEntry, edits: EditValues | undefined): R
   };
   return {
     ...entry,
-    type: text("Type", entry.type) ?? "",
+    type: text("Type", entry.type),
     capabilities: list(["Capabilities"], entry.capabilities),
     countries: list(["Country", "Location"], entry.countries),
     size: text("Size", entry.size),
-    workStatus: text("Work Status", entry.workStatus) ?? "",
+    workStatus: text("Work Status", entry.workStatus),
     autonomy: text("Autonomy", entry.autonomy),
     rating: text("Rating", entry.rating),
     familiarity: text("Familiarity", entry.familiarity),

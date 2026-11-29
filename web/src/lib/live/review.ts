@@ -20,11 +20,12 @@ export interface ReviewEmbed {
 export interface ReviewEntry {
   id: string;
   name: string;
-  type: string;
+  /** Null when empty in Notion: Review shows facts as they are, never a default. */
+  type: string | null;
   capabilities: string[];
   countries: string[];
   size: string | null;
-  workStatus: string;
+  workStatus: string | null;
   employer: string | null;
   employerHost: string | null;
   autonomy: string | null;
@@ -103,11 +104,11 @@ export function projectReviewEntry(
   const entry: ReviewEntry = {
     id: page.id,
     name: base.name,
-    type: base.type,
+    type: select(prop(page, "Type")),
     capabilities: base.capabilities,
     countries: multi(prop(page, "Country") ?? prop(page, "Location")),
     size: select(prop(page, "Size")),
-    workStatus: base.workStatus,
+    workStatus: select(prop(page, "Work Status")),
     employer: employerId ? employerNames[employerId] : null,
     employerHost: host(linkUrl),
     autonomy: select(prop(page, "Autonomy")),

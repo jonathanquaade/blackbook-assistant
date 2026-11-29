@@ -62,7 +62,7 @@ test("the prompt lists empty factual fields as optional and never requires them"
   const attempt = approveAttempt(schema, entryOf(page()));
   assert.ok(attempt.kind === "prompt");
   if (attempt.kind === "prompt") {
-    assert.deepEqual(attempt.optional.map((f) => f.name).sort(), ["Capabilities", "Website"]);
+    assert.deepEqual(attempt.optional.map((f) => f.name).sort(), ["Capabilities", "Type", "Website"]);
     assert.ok(gateComplete(attempt.missing, { Rating: "5", Familiarity: "Know them well", "Worked Together": "Once", "Work With?": "Yes" }), "optional fields are not needed");
     assert.ok(!gateComplete(attempt.missing, { Rating: "5", "Work With?": "Unvetted" }));
   }
@@ -87,4 +87,24 @@ test("an open question about a missing field is surfaced beside it", () => {
   assert.match(questionFor(questions, "Worked Together") ?? "", /Int Magic/);
   assert.equal(questionFor(questions, "Rating"), "Rating?");
   assert.equal(questionFor(questions, "Familiarity"), null);
+});
+
+test("the gate fails closed: approval is blocked unless the schema loaded", async () => {
+  const { canApprove } = await import("./review-approve");
+  assert.equal(canApprove("loading"), false);
+  assert.equal(canApprove("error"), false);
+  assert.equal(canApprove("ok"), true);
+});
+
+test("Review keeps empty Type and Work Status as null and offers them as optional", () => {
+  const entry = entryOf(page(full));
+  assert.equal(entry.type, null);
+  assert.equal(entry.workStatus, null);
+  const withStatus = buildEditSchema({
+    Type: sel("Person", "Studio"),
+    "Work Status": sel("Freelance", "Unknown"),
+    Rating: sel("1", "2", "3", "4", "5"),
+  });
+  const attempt = approveAttempt(withStatus, entryOf(page()));
+  assert.ok(attempt.kind === "prompt" && attempt.optional.map((f) => f.name).join() === "Type,Work Status");
 });
