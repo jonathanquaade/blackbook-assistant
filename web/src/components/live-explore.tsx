@@ -164,7 +164,7 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
       <div className="gallery-heading">
         <div>
           <h2>
-            {query ? "Matches" : "Explore"} <span>{results.length.toString().padStart(2, "0")}</span>
+            {query ? "Matches" : "Explore"} <span>{results.length}</span>
           </h2>
           <p>
             Index {built} · {entries} entries

@@ -198,7 +198,7 @@ export function Explore({
         <div>
           <h2>
             {query ? "Matches" : shortlistOnly ? "Shortlist" : "Explore"}{" "}
-            <span>{results.length.toString().padStart(2, "0")}</span>
+            <span>{results.length}</span>
           </h2>
         </div>
         <div className="gallery-controls">

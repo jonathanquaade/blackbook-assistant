@@ -17,6 +17,8 @@
   --green: rgb(0 165 88);
   --green-soft: rgb(0 165 88 / 0.1);
   --danger: #b65c59;
+  --green-text: rgb(0 110 58);
+  --danger-text: rgb(170 60 56);
   --shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --radius: 10px;
   color-scheme: light;
@@ -38,6 +40,8 @@
   --green: rgb(0 236 126);
   --green-soft: rgb(0 236 126 / 0.1);
   --danger: #e59e98;
+  --green-text: rgb(0 236 126);
+  --danger-text: #e59e98;
   --shadow: none;
   color-scheme: dark;
 }
@@ -591,7 +595,7 @@ main {
 }
 .verified-label {
   font-size: 9px;
-  color: var(--green);
+  color: var(--green-text);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -799,7 +803,7 @@ main {
   background: var(--subtle);
 }
 .work-status.freelance {
-  color: var(--green);
+  color: var(--green-text);
 }
 .work-status.freelance > span {
   background: #85ab94;
@@ -1644,7 +1648,7 @@ main {
   white-space: nowrap;
 }
 .readiness.ready {
-  color: var(--green);
+  color: var(--green-text);
   background: var(--green-soft);
 }
 .readiness.needs-check {
@@ -1734,7 +1738,7 @@ main {
 }
 .review-disclosure p svg {
   margin-top: 3px;
-  color: var(--green);
+  color: var(--green-text);
 }
 .review-disclosure small {
   font-size: 9px;
@@ -1758,7 +1762,7 @@ main {
   display: flex;
   align-items: center;
   gap: 3px;
-  color: var(--green);
+  color: var(--green-text);
 }
 .review-question {
   border-top: 1px solid var(--line);
@@ -1958,7 +1962,7 @@ main {
   white-space: nowrap;
 }
 .decision-button.decline {
-  color: var(--danger);
+  color: var(--danger-text);
   flex: 0.85;
 }
 .decision-button.decline:hover {
@@ -2049,12 +2053,12 @@ main {
   flex-shrink: 0;
 }
 .history-icon.approve {
-  color: var(--green);
+  color: var(--green-text);
   background: var(--green-soft);
   border-color: transparent;
 }
 .history-icon.reject {
-  color: var(--danger);
+  color: var(--danger-text);
   background: #bb655211;
   border-color: transparent;
 }
@@ -2231,7 +2235,7 @@ main {
   margin-top: 15px;
 }
 .form-error {
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: 11px;
   line-height: 1.7;
   margin-top: 5px;
@@ -2275,7 +2279,7 @@ main {
   width: 60px;
   height: 60px;
   background: var(--green-soft);
-  color: var(--green);
+  color: var(--green-text);
   border-radius: 50%;
 }
 .submission-success h3 {
@@ -2362,7 +2366,7 @@ main {
 }
 .evidence-box p svg {
   margin-top: 3px;
-  color: var(--green);
+  color: var(--green-text);
 }
 .evidence-box small {
   display: block;
@@ -2438,7 +2442,7 @@ main {
   line-height: 1.7;
 }
 .workspace-notice > svg {
-  color: var(--green);
+  color: var(--green-text);
   flex-shrink: 0;
 }
 .workspace-notice > span {
@@ -3883,5 +3887,25 @@ main {
     flex-wrap: wrap;
     border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+}
+
+.gallery-heading {
+  margin-top: 20px;
+}
+@media (max-width: 900px) {
+  /* Flatten the work column into the card grid so the action bar sticks across the whole card. */
+  .review-v2 .review-work {
+    display: contents;
+  }
+  .review-v2 .review-side {
+    order: 2;
+  }
+  .review-v2 .review-action-rail {
+    order: 3;
+    position: sticky;
+    bottom: 0;
+    z-index: 15;
+    background: var(--panel);
   }
 }

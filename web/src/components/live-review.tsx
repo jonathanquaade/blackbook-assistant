@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2,
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
 import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
 import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, type QueueState } from "@/lib/review-queue";
+import { setLiveReviewCount } from "@/lib/review-count";
 import { Modal } from "./modal";
 
 const KEY = "blackbook.shadow-review.v2";
@@ -100,6 +101,10 @@ export function LiveReview() {
 
   const entry = entries[index];
   const ids = useMemo(() => entries.map((item) => item.id), [entries]);
+  const undecided = total === null ? null : total - entries.filter((item) => state.decisions[item.id]).length;
+  useEffect(() => {
+    setLiveReviewCount(undecided);
+  }, [undecided]);
   const last = state.history.at(-1);
   const lastEntry = last ? entries.find((item) => item.id === last) : undefined;
 

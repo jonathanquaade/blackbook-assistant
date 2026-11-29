@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ownerPassword } from "../src/lib/live/auth";
 import { bundleDir } from "../src/lib/live/paths";
+import { readSidecarChecked } from "../src/lib/live/sidecar-check";
 
 async function main() {
   const fromBackup = process.argv.includes("--from-backup");
@@ -20,19 +21,7 @@ async function main() {
   if (!fromBackup && !liveSetting("NOTION_API_KEY")) return console.log("Index build skipped: NOTION_API_KEY is not set. Live mode will report no index.");
   const { sidecarFile } = await import("../src/lib/live/review-sidecar");
   const { buildSidecar } = await import("../src/lib/live/review-sidecar-build");
-  // On Vercel or in production an empty sidecar would silently ship a Review with no images or verdicts.
-  const strict = Boolean(process.env.VERCEL) || process.env.NODE_ENV === "production";
-  const sidecarProblem = (message: string) => {
-    if (strict) throw new Error(message);
-    console.warn(`Review sidecar WARNING: ${message}`);
-  };
-  let sidecar: ReturnType<typeof buildSidecar> = {};
-  try {
-    sidecar = buildSidecar();
-  } catch (error) {
-    sidecarProblem(`could not read the repository (${error instanceof Error ? error.message : "unknown error"}). Review would have no work images.`);
-  }
-  if (Object.keys(sidecar).length === 0) sidecarProblem("found zero entries under assets/ and state/review-feedback/. Review would have no work images or reviewer verdicts.");
+  const sidecar = readSidecarChecked(buildSidecar);
   fs.mkdirSync(path.dirname(sidecarFile()), { recursive: true });
   fs.writeFileSync(sidecarFile(), JSON.stringify(sidecar));
   console.log(`Review sidecar built: ${Object.keys(sidecar).length} entries.`);

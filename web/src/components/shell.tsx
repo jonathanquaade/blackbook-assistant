@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { getLiveReviewCount, subscribeLiveReviewCount } from "@/lib/review-count";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BookOpen, Bookmark, CheckCheck, Compass, Moon, Plus, RotateCcw, Sun, X } from "lucide-react";
@@ -20,9 +21,11 @@ export function Shell({ children, liveEnabled }: { children: ReactNode; liveEnab
     const timer = setTimeout(() => notify(""), 6000);
     return () => clearTimeout(timer);
   }, [notice, notify]);
-  const readyCount = submissions.filter(
-    (submission) => isReady(submission) && !decisionFor(state, submission),
-  ).length;
+  const liveCount = useSyncExternalStore(subscribeLiveReviewCount, getLiveReviewCount, () => null);
+  // Live mode never shows demo-fixture counts: the badge waits for the live queue to report.
+  const readyCount = liveEnabled
+    ? liveCount
+    : submissions.filter((submission) => isReady(submission) && !decisionFor(state, submission)).length;
   const view =
     path === "/review"
       ? "Review"
@@ -69,11 +72,11 @@ export function Shell({ children, liveEnabled }: { children: ReactNode; liveEnab
             href="/review"
             className={view === "Review" ? "rail-item active" : "rail-item"}
             aria-current={view === "Review" ? "page" : undefined}
-            aria-label={hydrated ? `Review, ${readyCount} waiting` : "Review"}
+            aria-label={hydrated && readyCount !== null ? `Review, ${readyCount} waiting` : "Review"}
             data-tip="Review"
           >
             <CheckCheck size={17} />
-            {hydrated && readyCount > 0 && <span className="rail-badge">{readyCount}</span>}
+            {hydrated && readyCount !== null && readyCount > 0 && <span className="rail-badge">{readyCount}</span>}
           </Link>
           <button className="rail-item" aria-label="Add for review" data-tip="Add for review" onClick={() => setAddOpen(true)}>
             <Plus size={17} />
