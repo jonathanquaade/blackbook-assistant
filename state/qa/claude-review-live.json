@@ -1,0 +1,6 @@
+{"branch":"claude/review-live","date":"2026-11-29","verdict":"pass","checks":{"npm ci":"ok","test":"79/79","lint":"ok","typecheck":"ok","build":"ok","smoke":"ok"},
+"findings":[
+{"severity":"nit","file":"web/src/lib/live/review.ts","note":"signedUrl staleness can reach ~120s (60s snapshot + 60s hydrated cache) after a page leaves Needs Review; the 5 minute expiry guard does not tighten that."},
+{"severity":"nit","file":"web/src/lib/live/review.ts:206","note":"hydrate uses retrievePage, so Day Rate/Email/Notes are fetched into server memory (never serialized; ReviewEntry is an allow-list). Comment 'never read at all' is only true of the list query."},
+{"severity":"nit","file":"web/next.config.ts","note":"review-media route does not trace the sidecar; its own snapshot falls back to an empty sidecar silently. Harmless (only ids and Images used) but unlogged."},
+{"severity":"nit","file":"web/scripts/build-index.ts","note":"Sidecar fs write failure would throw and fail the deploy; missing assets/feedback dirs or bad JSON silently yield no captions/verdict, with no log line."}]}
