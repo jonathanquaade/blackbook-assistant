@@ -54,6 +54,29 @@ export async function queryEligiblePages() {
   return pages;
 }
 
+/**
+ * Every entry whose Entry Status is Needs Review, read-only, following Notion's 100 per page cursor.
+ * The caller re-checks status on each page and strips fields it must not keep (Notes, Day Rate, Email).
+ */
+export async function queryNeedsReviewPages() {
+  const pages: NotionPage[] = [];
+  let cursor: string | undefined;
+  do {
+    const result = await notion<{ results: NotionPage[]; has_more: boolean; next_cursor: string | null }>(
+      `databases/${databaseId()}/query`,
+      {
+        method: "POST",
+        body: { page_size: 100, start_cursor: cursor, filter: { property: "Entry Status", select: { equals: "Needs Review" } } },
+      },
+    );
+    pages.push(...result.results);
+    if (result.has_more && (!result.next_cursor || result.next_cursor === cursor))
+      throw new Error("Notion returned an invalid pagination cursor");
+    cursor = result.has_more ? (result.next_cursor ?? undefined) : undefined;
+  } while (cursor);
+  return pages;
+}
+
 export const retrievePage = (id: string) => notion<NotionPage>(`pages/${id}`, { method: "GET" });
 
 export function pageTitle(page: NotionPage) {

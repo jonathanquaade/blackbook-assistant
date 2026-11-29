@@ -1,0 +1,21 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { requireOwner } from "@/lib/live/guard";
+import { reviewStore } from "@/lib/live/review-service";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const NO_STORE = { "Cache-Control": "private, no-store" };
+
+/** Owner-only, read-only: one slice of the ordered Needs Review queue. */
+export async function GET(request: NextRequest) {
+  const denied = await requireOwner(request.headers);
+  if (denied) return denied;
+  const offset = Number(request.nextUrl.searchParams.get("offset") ?? 0);
+  const limit = Number(request.nextUrl.searchParams.get("limit") ?? 12);
+  try {
+    return NextResponse.json(await reviewStore().page(offset, limit), { headers: NO_STORE });
+  } catch {
+    return NextResponse.json({ error: "The review queue could not be read from Notion." }, { status: 503, headers: NO_STORE });
+  }
+}

@@ -3737,3 +3737,33 @@ main {
   opacity: 0.55;
   transition: opacity 0.2s;
 }
+
+.review-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 14px 0;
+  font-size: 13px;
+}
+.review-facts dt {
+  color: var(--muted, #777);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.review-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.review-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.review-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
