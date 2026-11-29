@@ -1,38 +1,38 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #fafbfc;
+  --bg: #fafafa;
   --panel: #fff;
-  --sidebar: #f5f6f8;
-  --text: #222832;
-  --muted: #7a818d;
-  --subtle: #a2a7b0;
-  --line: #e7e9ed;
-  --soft: #f3f5f7;
-  --accent: #3e6487;
-  --accent-soft: #eaf0f6;
+  --sidebar: #fafafa;
+  --text: #1a1a1a;
+  --muted: #6b6b6b;
+  --subtle: #9a9a9a;
+  --line: #ececec;
+  --soft: #f2f2f2;
+  --accent: #1a1a1a;
+  --accent-soft: #f0f0f0;
   --green: #547d67;
   --green-soft: #edf5ef;
   --danger: #b65c59;
-  --shadow: 0 3px 12px #24364a04;
+  --shadow: none;
   --radius: 10px;
   color-scheme: light;
 }
 [data-theme="dark"] {
-  --bg: #14171c;
-  --panel: #1b1f25;
-  --sidebar: #111419;
-  --text: #e4e7ed;
-  --muted: #949ca9;
-  --subtle: #717c89;
-  --line: #2b3039;
-  --soft: #232932;
-  --accent: #a4bed9;
-  --accent-soft: #26384b;
+  --bg: #111111;
+  --panel: #181818;
+  --sidebar: #111111;
+  --text: #ededed;
+  --muted: #9a9a9a;
+  --subtle: #6f6f6f;
+  --line: #2a2a2a;
+  --soft: #222222;
+  --accent: #ededed;
+  --accent-soft: #242424;
   --green: #9ac5a9;
   --green-soft: #20372c;
   --danger: #e59e98;
-  --shadow: 0 3px 12px #00000016;
+  --shadow: none;
   color-scheme: dark;
 }
 * {
@@ -3772,4 +3772,98 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+/* Minimal visual direction: flat, hairline, quiet chrome; the work is the hero. */
+.sidebar {
+  width: 200px;
+  padding: 22px 10px 0;
+  border-right: 1px solid var(--line);
+}
+.sidebar nav {
+  gap: 2px;
+  margin-top: 22px;
+}
+.brand {
+  font-size: 16px;
+  letter-spacing: -0.5px;
+  font-weight: 600;
+}
+.brand-mark {
+  background: none;
+  color: var(--text);
+  box-shadow: none;
+  width: 20px;
+  height: 20px;
+}
+.nav-item {
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.nav-item svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.6;
+}
+.nav-item.active {
+  background: var(--soft);
+  color: var(--text);
+}
+.nav-count {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.sidebar-add {
+  margin-top: 14px;
+  border: 0;
+  background: none;
+  justify-content: flex-start;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.sidebar-bottom {
+  border-top: 0;
+}
+.button {
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  box-shadow: none;
+}
+.button.small {
+  padding: 5px 11px;
+  font-size: 12px;
+}
+.button.secondary {
+  box-shadow: none;
+}
+.button.primary {
+  background: #111;
+  color: #fff;
+}
+[data-theme="dark"] .button.primary {
+  background: #ededed;
+  color: #111;
+}
+.review-heading h1,
+.gallery-heading h2 {
+  font-size: 20px;
+  letter-spacing: -0.4px;
+  font-weight: 500;
+}
+.profile-card,
+.review-card,
+.filter-panel,
+.brief-box,
+.modal-panel {
+  box-shadow: none;
+}
+.profile-card {
+  border-color: var(--line);
 }
