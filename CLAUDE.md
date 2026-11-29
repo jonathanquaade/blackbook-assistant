@@ -280,6 +280,11 @@ signal but do not clear it (you cannot write Notes).
 Add words ONLY when there's real ambiguity ("LinkedIn says Pentagram, site says
 freelance — which?") or context that changes the answer ("(ex Partner-Dream)").
 CONDITIONAL: never ask for a field that already has a non-zero-state value.
+**Proposal shape (2026-11-29).** When a question proposes a value, lead with the field and
+use one of these exact shapes so the Review app can offer one-tap Yes/No:
+`Capabilities: add Creative technology?` · `Type: Studio?` · `Type: Person or Studio?`
+(every alternative a real option). Context goes after the "?". Any other wording still works,
+but Jonathan then has to open the editor himself.
 **State the fact, not where it lives (Jonathan, 2026-11-29).** Never cite Notion storage
 ("Notes say", "your clip note", "the Name field", "AI Notes", "provenance") in a question.
 Write it as he'd say it: "Worked at Int Magic. Did you work together there?", not
