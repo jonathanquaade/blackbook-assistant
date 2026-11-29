@@ -72,6 +72,22 @@ export function gateKeyAction(key: string, mods: { ctrl: boolean; meta: boolean 
   return key === "Enter" && (mods.ctrl || mods.meta) && ready ? "approve" : "none";
 }
 
+/**
+ * A question counts as answered by: typed text, a Confirm tap (one-way), or, when it names fields, every one
+ * of those fields having a value set from its own editor. Touching only one of two named fields is not enough.
+ */
+export function questionAnswered(
+  question: Pick<PromptQuestion, "fields">,
+  state: { text?: string; confirmed?: boolean; touched?: string[]; hasValue?: (field: string) => boolean },
+): boolean {
+  if (state.text?.trim() || state.confirmed) return true;
+  const touched = state.touched ?? [];
+  return question.fields.length > 0 && question.fields.every((field) => touched.includes(field.name) && (state.hasValue?.(field.name) ?? true));
+}
+
+/** Confirm is one-way: adding an index that is already there changes nothing. Undo is the way back. */
+export const confirmOnce = (done: number[], index: number) => (done.includes(index) ? done : [...done, index]);
+
 /** Every required field the prompt asked for is set (and not Unvetted). */
 export const gateComplete = (missing: EditField[], values: EditValues) => missing.every((field) => !isMissing(field.name, values[field.name]));
 

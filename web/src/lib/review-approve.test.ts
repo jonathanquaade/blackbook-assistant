@@ -298,3 +298,24 @@ test("unsure flags are limited to editable schema fields, never Notes, Email or 
   });
   assert.deepEqual(out.map((item) => item.field), ["Rating"]);
 });
+
+test("a two-field question is answered only when every field it names has a value set from its editors", async () => {
+  const { questionAnswered, questionFields } = await import("./review-approve");
+  const question = { fields: questionFields("Worked Together / Familiarity? (Int Magic)", schema) };
+  assert.equal(question.fields.length, 2);
+  const set = (names: string[]) => (field: string) => names.includes(field);
+  assert.equal(questionAnswered(question, { touched: ["Worked Together"], hasValue: set(["Worked Together"]) }), false, "one of two editors is not enough");
+  assert.equal(questionAnswered(question, { touched: ["Worked Together", "Familiarity"], hasValue: set(["Worked Together", "Familiarity"]) }), true);
+  assert.equal(questionAnswered(question, { touched: ["Worked Together", "Familiarity"], hasValue: set(["Worked Together"]) }), false, "touched but cleared is not a value");
+  assert.equal(questionAnswered(question, { confirmed: true }), true, "Confirm answers it");
+  assert.equal(questionAnswered(question, { text: "  met at Int Magic " }), true, "typed text answers it");
+  assert.equal(questionAnswered(question, { text: "   " }), false);
+  assert.equal(questionAnswered({ fields: [] }, { touched: [] }), false, "a question with no field needs text or Confirm");
+});
+
+test("Confirm is one-way: confirming twice never un-marks the answer", async () => {
+  const { confirmOnce } = await import("./review-approve");
+  assert.deepEqual(confirmOnce([], 1), [1]);
+  assert.deepEqual(confirmOnce(confirmOnce([], 1), 1), [1]);
+  assert.deepEqual(confirmOnce([0, 1], 0), [0, 1]);
+});

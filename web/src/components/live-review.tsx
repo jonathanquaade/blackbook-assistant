@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
 import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
-import { approveAttempt, approvePrompt, canApprove, gateComplete, gateKeyAction, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
+import { approveAttempt, approvePrompt, canApprove, gateComplete, confirmOnce, gateKeyAction, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
 import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, type QueueState } from "@/lib/review-queue";
@@ -305,6 +305,7 @@ function LiveEntry({
   const [gateValues, setGateValues] = useState<EditValues>({});
   const [qText, setQText] = useState<Record<number, string>>({});
   const [qDone, setQDone] = useState<number[]>([]);
+  const [qTouched, setQTouched] = useState<Record<number, string[]>>({});
   const [uDone, setUDone] = useState<string[]>([]);
   const [knowText, setKnowText] = useState("");
   const item = entry.items[at];
@@ -332,6 +333,7 @@ function LiveEntry({
         setGateValues({});
         setQText({});
         setQDone([]);
+        setQTouched({});
         setUDone([]);
         setKnowText(know?.answer ?? "");
         setGate({ missing: attempt.missing, optional: attempt.optional, questions: attempt.questions, unsure: attempt.unsure });
@@ -445,9 +447,13 @@ function LiveEntry({
     const value = gateValues[f.name] ?? entryValue(entry, f.name);
     return Array.isArray(value) ? value.join(", ") : (value ?? "");
   };
-  const markQuestion = (index: number) => setQDone((done) => (done.includes(index) ? done : [...done, index]));
+  const touchQuestion = (index: number, field: string) => setQTouched((touched) => ({ ...touched, [index]: [...new Set([...(touched[index] ?? []), field])] }));
   const markUnsure = (field: string) => setUDone((done) => (done.includes(field) ? done : [...done, field]));
-  const questionDone = (q: PromptQuestion) => Boolean(qText[q.index]?.trim()) || qDone.includes(q.index);
+  const hasFieldValue = (name: string) => {
+    const value = gateValues[name];
+    return Array.isArray(value) ? value.length > 0 : Boolean(value);
+  };
+  const questionDone = (q: PromptQuestion) => questionAnswered(q, { text: qText[q.index], confirmed: qDone.includes(q.index), touched: qTouched[q.index], hasValue: hasFieldValue });
   const unsureDone = (u: PromptUnsure) => uDone.includes(u.field.name);
   const inlineNames = new Set([...(gate?.questions ?? []).flatMap((q) => q.fields.map((f) => f.name)), ...(gate?.unsure ?? []).map((u) => u.field.name)].filter((name): name is string => Boolean(name)));
   const unansweredCount = gate ? gate.questions.filter((q) => !questionDone(q)).length : 0;
@@ -689,13 +695,13 @@ function LiveEntry({
                       {q.fields.map((f) => (
                         <div className="gate-inline" key={f.name}>
                           {q.fields.length > 1 && <span className="gate-label">{f.name}</span>}
-                          {gateEditor(f, () => markQuestion(q.index))}
+                          {gateEditor(f, () => touchQuestion(q.index, f.name))}
                         </div>
                       ))}
                       <div className="gate-answer-row">
                         <input className="answer-input wide" aria-label={`Answer to question ${q.index + 1}`} placeholder="Answer" value={qText[q.index] ?? ""} maxLength={1000} onChange={(event) => setQText({ ...qText, [q.index]: event.target.value })} />
                         {q.fields.length > 0 && (
-                          <button type="button" className="text-button" aria-pressed={qDone.includes(q.index)} onClick={() => setQDone(qDone.includes(q.index) ? qDone.filter((i) => i !== q.index) : [...qDone, q.index])}>
+                          <button type="button" className="text-button" aria-pressed={questionDone(q)} onClick={() => setQDone((done) => confirmOnce(done, q.index))}>
                             {questionDone(q) ? "Confirmed ✓" : "Confirm"}
                           </button>
                         )}
