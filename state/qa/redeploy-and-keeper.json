@@ -1,0 +1,7 @@
+{"branch":"claude/ecstatic-einstein-c1a3yx","verdict":"pass","date":"2026-11-29",
+"findings":[
+{"severity":"nit","file":"scripts/backup_db.py:26-27","note":"Unset secret NOTION_DATABASE_ID renders as empty string in Actions and now silently falls back to Companies DB (masking misconfig). Missing NOTION_API_KEY sends placeholder, Notion returns 401, urllib HTTPError is not caught, raised at schema fetch before any file write: job fails loudly, existing backups untouched."},
+{"severity":"nit","file":".github/workflows/vercel-redeploy.yml:61","note":"--token on argv is visible in process list; the CLI reads VERCEL_TOKEN from env already, so drop the flag. GitHub masks it in logs either way."},
+{"severity":"nit","file":".github/workflows/vercel-redeploy.yml:62-63","note":"grep of deploy.log may run before the process-substitution tee has flushed, so the index line can occasionally be missing from the summary. Cosmetic only; exit status is unaffected."}
+],
+"checks":{"yaml":"ok","keeper work pipeline":"ok (new 1, done 816)","exit propagation":"tested: url=$(cmd 2> >(tee)) || status=$? yields status=7 under bash -e, and exit $status fails the job"}}

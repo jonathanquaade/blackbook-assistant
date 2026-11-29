@@ -39,7 +39,13 @@ def load_env():
     return env
 
 ENV = load_env()
-KEY, DB = ENV['NOTION_API_KEY'], ENV['NOTION_DATABASE_ID']
+# Lesson (2026-11-29): in Claude cloud sessions the Notion key is a proxy-injected network secret
+# for api.notion.com, so it is NOT in the environment; the proxy overwrites whatever Authorization
+# header we send. Locally and in CI the key comes from .env / GitHub secrets as before. The
+# database ID is not a secret, so it defaults to the Companies database.
+COMPANIES_DB = '50cacdf6-02f6-4685-942a-55d26caa27a9'
+KEY = ENV.get('NOTION_API_KEY') or 'injected-by-proxy'
+DB = ENV.get('NOTION_DATABASE_ID') or COMPANIES_DB
 H = {'Authorization': f'Bearer {KEY}', 'Notion-Version': '2022-06-28'}
 
 JUDGMENT_ZERO = {'Work With?': 'Unvetted', 'Worked Together': 'Never',
