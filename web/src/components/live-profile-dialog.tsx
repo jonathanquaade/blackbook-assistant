@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Check, MapPin, Sparkles } from "lucide-react";
+import { ArrowUpRight, Bookmark, Check, MapPin, Sparkles } from "lucide-react";
 import type { LiveResult } from "@/lib/live/search";
 import { hasSelectedWork } from "@/lib/live/project-work";
 import { Modal } from "./modal";
@@ -8,7 +8,7 @@ import { WorkImage } from "./work-image";
 
 export const notionUrl = (pageId: string) => `https://www.notion.so/${pageId.replace(/-/g, "")}`;
 
-export function LiveProfileDialog({ result, onClose }: { result: LiveResult | null; onClose: () => void }) {
+export function LiveProfileDialog({ result, onClose, saved = false, onToggle }: { result: LiveResult | null; onClose: () => void; saved?: boolean; onToggle?: () => void }) {
   const work = result?.projects.filter(hasSelectedWork) ?? [];
   const context = result?.projects.filter((project) => project.contextShot && project.images.length) ?? [];
   return (
@@ -34,6 +34,11 @@ export function LiveProfileDialog({ result, onClose }: { result: LiveResult | nu
               </span>
             </div>
             <div className="profile-source-links">
+              {onToggle && (
+                <button className={saved ? "button secondary" : "button primary"} onClick={onToggle}>
+                  {saved ? <Check size={15} /> : <Bookmark size={15} />} {saved ? "Shortlisted" : "Save to shortlist"}
+                </button>
+              )}
               {result.pageIds.map((pageId, index) => (
                 <a key={pageId} className="button secondary" href={notionUrl(pageId)} target="_blank" rel="noreferrer">
                   {result.pageIds.length === 1 ? "Open in Notion" : `Open Notion source ${index + 1}`} <ArrowUpRight size={14} />

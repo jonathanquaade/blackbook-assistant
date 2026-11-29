@@ -65,3 +65,6 @@ export function parseQueue(raw: string | null): QueueState {
     return emptyQueue;
   }
 }
+
+/** Entries in the queue with no local decision yet. */
+export const undecidedCount = (ids: string[], decisions: Record<string, Decision>) => ids.filter((id) => !decisions[id]).length;

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { getLiveReviewCount, subscribeLiveReviewCount } from "@/lib/review-count";
+import { getLiveReviewCount, setLiveReviewCount, subscribeLiveReviewCount } from "@/lib/review-count";
+import { parseQueue, undecidedCount } from "@/lib/review-queue";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BookOpen, Bookmark, CheckCheck, Compass, Moon, Plus, RotateCcw, Sun, X } from "lucide-react";
@@ -21,6 +22,27 @@ export function Shell({ children, liveEnabled }: { children: ReactNode; liveEnab
     const timer = setTimeout(() => notify(""), 6000);
     return () => clearTimeout(timer);
   }, [notice, notify]);
+  useEffect(() => {
+    // Live mode: the badge shows on every page, from the owner-gated ids-only queue read.
+    if (!liveEnabled || getLiveReviewCount() !== null) return;
+    let alive = true;
+    fetch("/api/review?ids=1", { cache: "no-store" })
+      .then((response) => (response.ok ? (response.json() as Promise<{ ids: string[] }>) : null))
+      .then((data) => {
+        if (!alive || !data || getLiveReviewCount() !== null) return;
+        let raw: string | null = null;
+        try {
+          raw = localStorage.getItem("blackbook.shadow-review.v2");
+        } catch {
+          /* No storage: nothing is decided locally. */
+        }
+        setLiveReviewCount(undecidedCount(data.ids, parseQueue(raw).decisions));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [liveEnabled]);
   const liveCount = useSyncExternalStore(subscribeLiveReviewCount, getLiveReviewCount, () => null);
   // Live mode never shows demo-fixture counts: the badge waits for the live queue to report.
   const readyCount = liveEnabled
@@ -63,7 +85,7 @@ export function Shell({ children, liveEnabled }: { children: ReactNode; liveEnab
             href="/shortlist"
             className={view === "Shortlist" ? "rail-item active" : "rail-item"}
             aria-current={view === "Shortlist" ? "page" : undefined}
-            aria-label={state.shortlist.length > 0 ? `Shortlist, ${state.shortlist.length} saved` : "Shortlist"}
+            aria-label={!liveEnabled && state.shortlist.length > 0 ? `Shortlist, ${state.shortlist.length} saved` : "Shortlist"}
             data-tip="Shortlist"
           >
             <Bookmark size={17} />

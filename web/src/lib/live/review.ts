@@ -237,6 +237,10 @@ export function createReviewStore(deps: ReviewDeps) {
 
   return {
     current,
+    /** Ids only (no entry data), for the rail badge. Same 60 s snapshot as the queue. */
+    async ids() {
+      return [...(await current()).ids];
+    },
     async page(offset: number, limit: number) {
       const snap = await current();
       const start = Math.max(0, Math.floor(offset) || 0);

@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, CheckCheck, ChevronDown, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
 import type { LiveBrief } from "@/lib/live/brief";
 import type { LiveFilters, LiveResult } from "@/lib/live/search";
-import { hasSelectedWork } from "@/lib/live/project-work";
 import { CAPABILITIES, PROFILE_TYPES, WORK_STATUSES } from "@/lib/types";
+import { LiveCard } from "./live-card";
 import { LiveProfileDialog } from "./live-profile-dialog";
-import { WorkImage } from "./work-image";
+import { toggleLiveShortlist, useLiveShortlist } from "@/lib/live-shortlist";
 
 const examples = ["Type-led food packaging", "Fashion photography campaign", "3D product launch film"];
 
@@ -20,21 +20,6 @@ interface Response {
   eligibilityCheckedAt?: string | null;
 }
 
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-
-function cover(result: LiveResult) {
-  return (
-    result.projects.find((project) => !project.contextShot && project.images.length) ??
-    result.projects.find((project) => project.images.length)
-  );
-}
-
 export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: number }) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
@@ -45,6 +30,7 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
   const [error, setError] = useState<string | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [selected, setSelected] = useState<LiveResult | null>(null);
+  const shortlisted = useLiveShortlist();
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -247,63 +233,16 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
               )}
               <div className="profile-grid">
                 {group.results.map((result, index) => {
-                  const project = cover(result);
-                  const workCount = result.projects.filter(hasSelectedWork).length;
                   return (
-                    <article className="profile-card" key={result.id} style={{ animationDelay: `${index * 45}ms` }}>
-                      <div className="card-work">
-                        <button className="work-open" onClick={() => setSelected(result)} aria-label={`View ${result.name}’s work`}>
-                          <WorkImage
-                            image={project?.images[0]}
-                            alt={project?.caption ?? `${result.name} work`}
-                            emptyLabel={workCount ? "Work links in profile" : undefined}
-                          />
-                          <span className="view-work">
-                            View selected work <ArrowRight size={13} />
-                          </span>
-                        </button>
-                        <span className="work-count">{workCount} projects</span>
-                      </div>
-                      <div className="profile-card-body">
-                        <button className="card-profile-link" onClick={() => setSelected(result)}>
-                          <span className={`avatar avatar-${index % 4}`}>{initials(result.name)}</span>
-                          <span>
-                            <strong>
-                              {result.name}
-                              <CheckCheck size={13} aria-label={`Verified, rated ${result.rating}`} />
-                            </strong>
-                            <small>{result.role}</small>
-                          </span>
-                          <ArrowRight className="profile-arrow" size={15} />
-                        </button>
-                        <div className="profile-meta">
-                          <span>{result.locations.join(", ") || "Location not recorded"}</span>
-                          <span className={result.workStatus === "Freelance" ? "work-status freelance" : "work-status"}>
-                            <span />
-                            {result.workStatus === "Unknown" ? "Status unknown" : result.workStatus}
-                          </span>
-                        </div>
-                        <div className="tag-list">
-                          <span className="tag">Rated {result.rating}</span>
-                          {result.capabilities.slice(0, 2).map((tag) => (
-                            <span className="tag" key={tag}>
-                              {tag}
-                            </span>
-                          ))}
-                          {result.capabilities.length > 2 && (
-                            <span className="tag tag-count" title={result.capabilities.slice(2).join(", ")}>
-                              +{result.capabilities.length - 2}
-                            </span>
-                          )}
-                        </div>
-                        {query && result.reason && (
-                          <div className="match-reason">
-                            <Sparkles size={12} />
-                            <p>{result.reason}</p>
-                          </div>
-                        )}
-                      </div>
-                    </article>
+                    <LiveCard
+                      key={result.id}
+                      result={result}
+                      index={index}
+                      query={query}
+                      saved={shortlisted.includes(result.id)}
+                      onToggle={() => toggleLiveShortlist(result.id)}
+                      onOpen={() => setSelected(result)}
+                    />
                   );
                 })}
               </div>
@@ -322,7 +261,7 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
           </button>
         </div>
       )}
-      <LiveProfileDialog result={selected} onClose={() => setSelected(null)} />
+      <LiveProfileDialog result={selected} onClose={() => setSelected(null)} saved={!!selected && shortlisted.includes(selected.id)} onToggle={() => selected && toggleLiveShortlist(selected.id)} />
     </div>
   );
 }
