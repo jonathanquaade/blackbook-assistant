@@ -119,38 +119,11 @@ export function LiveReview() {
 
   return (
     <div className="review-page page-enter">
-      <div className="review-heading">
-        <h1>Review</h1>
-        <p className="fine-print" role="note">
-          Shadow mode: not saved to Notion
-        </p>
-      </div>
       {error && (
         <p className="form-error" role="alert">
           {error}
         </p>
       )}
-      <div className="queue-toolbar">
-        <div className="queue-pagination">
-          <span aria-live="polite">{entry ? `${index + 1} of ${total ?? entries.length}` : loading ? "Loading" : "Nothing to review"}</span>
-          <button className="icon-button" aria-label="Previous entry" disabled={index === 0} onClick={() => setIndex(index - 1)}>
-            <ArrowLeft size={15} />
-          </button>
-          <button className="icon-button" aria-label="Next entry" disabled={index >= entries.length - 1} onClick={() => setIndex(index + 1)}>
-            <ArrowRight size={15} />
-          </button>
-        </div>
-        <div className="undo-bar">
-          {lastEntry && state.history.length > 0 && (
-            <span>
-              {LABEL[state.decisions[lastEntry.id]?.action ?? "approve"]}: {lastEntry.name}
-            </span>
-          )}
-          <button className="button small secondary" disabled={state.history.length === 0} onClick={onUndo}>
-            <Undo2 size={13} /> Undo
-          </button>
-        </div>
-      </div>
       {entry ? (
         <LiveEntry
           key={entry.id}
@@ -160,6 +133,29 @@ export function LiveReview() {
           decided={decided ? `${LABEL[decided.action]} (would set ${WOULD_SET[decided.action]})` : null}
           onSaveEdits={(edits) => update((current) => saveEdits(current, entry.id, edits))}
           onDecide={onDecide}
+          nav={
+            <div className="queue-toolbar">
+              <div className="queue-pagination">
+                <button className="icon-button" aria-label="Previous entry" disabled={index === 0} onClick={() => setIndex(index - 1)}>
+                  <ArrowLeft size={15} />
+                </button>
+                <span aria-live="polite">{`${index + 1} of ${total ?? entries.length}`}</span>
+                <button className="icon-button" aria-label="Next entry" disabled={index >= entries.length - 1} onClick={() => setIndex(index + 1)}>
+                  <ArrowRight size={15} />
+                </button>
+              </div>
+              <div className="undo-bar">
+                {lastEntry && state.history.length > 0 && (
+                  <span>
+                    {LABEL[state.decisions[lastEntry.id]?.action ?? "approve"]}: {lastEntry.name}
+                  </span>
+                )}
+                <button className="button small secondary" disabled={state.history.length === 0} onClick={onUndo}>
+                  <Undo2 size={13} /> Undo
+                </button>
+              </div>
+            </div>
+          }
           onMove={(delta) => setIndex((current) => Math.max(0, Math.min(entries.length - 1, current + delta)))}
         />
       ) : (
@@ -217,6 +213,7 @@ function LiveEntry({
   onSaveEdits,
   onDecide,
   onMove,
+  nav,
 }: {
   entry: ReviewEntry;
   schema: EditField[];
@@ -225,6 +222,7 @@ function LiveEntry({
   onSaveEdits: (edits: EditValues) => void;
   onDecide: (action: Action, note: string) => void;
   onMove: (delta: number) => void;
+  nav: React.ReactNode;
 }) {
   const entry = mergeEdits(original, edits);
   const [at, setAt] = useState(0);
@@ -356,18 +354,20 @@ function LiveEntry({
             </>
           )}
         </div>
-        <div className="review-work-caption">
-          <div>
-            <h3>{item?.caption ?? "Uncaptioned image"}</h3>
-            {item?.link && (
-              <p>
-                <a href={item.link} target="_blank" rel="noopener noreferrer">
-                  {hostOf(item.link)} <ExternalLink size={11} />
-                </a>
-              </p>
-            )}
+        {(item?.caption || item?.link) && (
+          <div className="review-work-caption">
+            <div>
+              {item.caption && <h3>{item.caption}</h3>}
+              {item.link && (
+                <p>
+                  <a href={item.link} target="_blank" rel="noopener noreferrer">
+                    {hostOf(item.link)} <ExternalLink size={11} />
+                  </a>
+                </p>
+              )}
+            </div>
           </div>
-        </div>
+        )}
         <div className="project-thumbnails" aria-label="Work images">
           {entry.items.map((thumb, i) => (
             <button key={thumb.file} className={i === at ? "selected" : ""} aria-label={`Show image ${i + 1}`} aria-pressed={i === at} onClick={() => setAt(i)}>
@@ -400,6 +400,7 @@ function LiveEntry({
             </button>
           </div>
           {editing && <p>Save or cancel your edits first.</p>}
+          {nav}
         </div>
       </div>
       <aside className="review-side" aria-label="Entry facts">
@@ -465,6 +466,9 @@ function LiveEntry({
             <p>{entry.aiNotes}</p>
           </details>
         )}
+        <p className="shadow-note" role="note">
+          Shadow mode: not saved to Notion
+        </p>
       </aside>
       <Modal
         open={asking !== null}
