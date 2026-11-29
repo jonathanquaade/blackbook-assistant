@@ -1,0 +1,19 @@
+{
+  "commit": "cb303a0",
+  "branch": "claude/ecstatic-einstein-c1a3yx",
+  "verdict": "pass",
+  "checks": {
+    "validation_before_write": "pass: _parse_flag_map and the from_jonathan conflict check run at the top of cmd_set, before guard(), archive_raw, api() and prov_update. Ran 7 refusal cases (key outside fields, em-dash, empty reason, 0.79, 1.2, True, with --from-jonathan): all exit with a message, no API call.",
+    "contract_guards": "pass: guard() (Notes, Verified, judgment fields, set_by jonathan locks) is untouched and still runs on every agent write; flags only add keys to the provenance record. --from-jonathan plus flags is refused.",
+    "argv_payloads": "pass: deref() in __main__ applies to every arg at index >=2, so --unsure/--confidence values resolve @file and stdin.",
+    "prov_update_clearing": "pass: tested on a temp REPO. Re-setting Type plainly drops unsure/confidence; other fields (Name, Size set_by jonathan) in the same file are preserved. Setting unsure again re-adds it. cmd_unsure reads only provenance and lists it.",
+    "docs_vs_claude_md": "one contradiction, see findings"
+  },
+  "findings": [
+    {"severity": "important", "file": ".claude/agents/scraper.md:31-36 vs :3 and :78", "issue": "New scraper paragraph tells the Scraper to re-set fields with --unsure, but scraper.md line 3 says it never edits metadata fields and line 78 says metadata is the Scout's. Also a scraper re-set of Capabilities with a changed value would be a metadata write by the wrong role.", "fix": "Make the scraper report the doubt to the reviewer/scout (feedback file) so the Scout sets the flag, or add an explicit exception to lines 3 and 78 limited to --unsure flag-only re-sets of the unchanged value."},
+    {"severity": "nit", "file": "scripts/keeper.py cmd_unsure docstring", "issue": "Docstring says name comes from the roster mirror if present, but code reads only provenance fields.Name, which is often absent, giving name null.", "fix": "Fix the docstring or look up the name from state/roster."},
+    {"severity": "nit", "file": "scripts/keeper.py __main__ set", "issue": "Trailing --unsure with no value raises IndexError (traceback, still pre-write). Malformed JSON also tracebacks.", "fix": "Optional friendly errors."},
+    {"severity": "nit", "file": "CLAUDE.md inventory", "issue": "Edited line is much longer than neighbours; no contradiction found."}
+  ],
+  "tests_note": "No automated tests exist for keeper.py in the repo; behaviour verified by manual runs above. Not a blocker for this repo."
+}
