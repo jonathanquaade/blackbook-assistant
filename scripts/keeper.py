@@ -611,6 +611,72 @@ def cmd_set_notes(page_id, text):
     prov_update(page_id, {'Notes': text}, set_by='jonathan')
     print(f'set Notes on {page_id} (jonathan, relocated from body)')
 
+def cmd_merge_options(field, mapping, dry_run=True, only=None, limit=None, delete=False):
+    """Merge duplicate select / multi-select options: rewrite every row, then delete the old options.
+
+    mapping is JSON {"old option": "canonical option", ...}. Dry run by default; pass --apply to write.
+    Lessons (Notion API, cost us data once; 2026-11-29 cleanup of Location UK/GB/United Kingdom and
+    Size 2-10 vs 2-10 with an en-dash):
+    - Renaming an option by id is SILENTLY IGNORED, so a merge is a per-row rewrite to the canonical name,
+      and only then a schema PATCH that drops the old option.
+    - Option names match CASE-INSENSITIVELY: never merge two names that differ only in case (they
+      collide and can strip tags). Refused below.
+    - Multi-select rows can hold both the old and the canonical name (UK + United Kingdom): dedupe, keep order.
+    - Rows whose field provenance is set_by jonathan are skipped and listed, never rewritten.
+    - Old options are deleted only after a fresh query shows zero rows still using them (--delete).
+    Back up first (scripts/backup_db.py) when more than 20 rows change.
+    """
+    mapping = json.loads(mapping)
+    for old, new in mapping.items():
+        if old.lower() == new.lower() and old != new:
+            sys.exit(f'REFUSED: {old!r} -> {new!r} differ only in case; Notion matches options case-insensitively.')
+    prop = schema()['properties'][field]
+    kind = prop['type']
+    if kind not in ('select', 'multi_select'): sys.exit(f'{field} is {kind}, not a select')
+    names = {o['name'] for o in prop[kind]['options']}
+    missing = [o for o in mapping if o not in names]
+    if missing: print(f'note: not in schema (already gone?): {missing}')
+
+    def values(r):
+        p = r['properties'][field]
+        if kind == 'multi_select': return [o['name'] for o in p['multi_select']]
+        return [p['select']['name']] if p['select'] else []
+
+    changed, skipped = [], []
+    for r in query_all():
+        if only and r['id'] != only: continue
+        cur = values(r)
+        if not any(c in mapping for c in cur): continue
+        new = []
+        for c in cur:
+            c2 = mapping.get(c, c)
+            if c2 not in new: new.append(c2)
+        if prov_set_by(r['id'], field) == 'jonathan':
+            skipped.append(r['id']); continue
+        changed.append((r['id'], plain(r['properties']['Name']), cur, new))
+    todo = changed[:limit] if limit else changed
+    for pid, name, cur, new in todo:
+        print(f'  {pid}  {name[:40]:40} {cur} -> {new}')
+        if not dry_run:
+            value = new if kind == 'multi_select' else new[0]
+            api(f'pages/{pid}', {'properties': {field: encode(field, value)}})
+            prov_update(pid, {field: value}, set_by='agent', source_url='keeper merge-options (duplicate option cleanup)')
+            roster_mirror(pid, {field: value})
+            time.sleep(0.35)
+    print(f'merge-options {field}: {len(todo)} of {len(changed)} rows {"would change" if dry_run else "changed"}'
+          + (f'; skipped set_by jonathan: {skipped}' if skipped else ''))
+    if delete and not dry_run:
+        global _schema
+        _schema = None
+        still = {}
+        for r in query_all():
+            for c in values(r):
+                if c in mapping: still[c] = still.get(c, 0) + 1
+        if still: sys.exit(f'NOT deleting: old options still in use {still}')
+        keep = [{'id': o['id']} for o in schema()['properties'][field][kind]['options'] if o['name'] not in mapping]
+        api(f'databases/{DB}', {'properties': {field: {kind: {'options': keep}}}})
+        print(f'deleted options from {field}: {sorted(o for o in mapping if o in names)}')
+
 def cmd_log(text):
     with open(os.path.join(REPO, 'state', 'browser-log.md'), 'a') as f:
         f.write(f'- {datetime.now().isoformat(timespec="seconds")} — {text}\n')
@@ -662,5 +728,9 @@ if __name__ == '__main__':
     elif cmd == 'status': cmd_status(a[1], a[2])
     elif cmd == 'upload': cmd_upload(a[1], a[2])
     elif cmd == 'body-reset': cmd_body_reset(a[1])
+    elif cmd == 'merge-options':
+        only = a[a.index('--only') + 1] if '--only' in a else None
+        lim = int(a[a.index('--limit') + 1]) if '--limit' in a else None
+        cmd_merge_options(a[1], a[2], dry_run='--apply' not in a, only=only, limit=lim, delete='--delete' in a)
     elif cmd == 'log': cmd_log(' '.join(a[1:]))
     else: sys.exit(__doc__)

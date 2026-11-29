@@ -218,6 +218,13 @@ NEVER use em-dashes (—) in anything written for Jonathan: AI Notes, Open Quest
 captions, Source, chat reports. He reads them as AI slop. Use commas, periods,
 colons, semicolons or parentheses instead. En-dashes in ranges (2–10) are fine.
 
+## Show, don't tell (Jonathan, 2026-11-29)
+
+Jonathan is a very visual person. Show him clickthrough demos, screenshots or rendered
+visuals as often as possible: UI work comes with screenshots (desktop + phone) alongside
+the preview link, and plans or data changes come as a rendered before/after image, not
+only prose. Send them with SendUserFile (display: render) the moment they exist.
+
 ## AI Notes discipline
 
 - **Hedge every unverified inference.** "Brief once and they deliver" claims
@@ -345,6 +352,9 @@ Inventory:
 - scrape.py — portfolio images with per-platform strategies (Squarespace,
   Framer, Figma oEmbed, WordPress, generic), content-hash dedupe, banner traps
   documented. --probe to inspect before downloading.
+- keeper.py merge-options FIELD @mapping.json [--apply] [--delete] [--only ID] [--limit N] —
+  merge duplicate select/multi-select options (per-row rewrite, dedupe, then drop old
+  options once unused). Dry run by default. Used 2026-11-29: Location 73 -> 57, Size 9 -> 6.
 - backup_db.py — full DB export; runs daily in CI; run manually before bulk ops.
 - migrate_phase0*.py — historical (Phase 0), kept for the record.
 
