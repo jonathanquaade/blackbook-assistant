@@ -76,18 +76,7 @@ export function Review() {
   return (
     <div className="review-page page-enter">
       <div className="review-heading">
-        <div>
-          <span className="eyebrow">A CONSIDERED COLLECTION</span>
-          <h1>
-            Your eye. <span>The final say.</span>
-          </h1>
-          <p>
-            Take a closer look. Keep what feels right. Tell us what doesn’t.
-          </p>
-        </div>
-        <span className="review-mode">
-          <ShieldCheck size={14} /> Owner review <span>Demo</span>
-        </span>
+        <h1>Review</h1>
       </div>
       <div className="review-tabs" role="tablist" aria-label="Review queues">
         {tabs.map((tab) => (
@@ -181,14 +170,12 @@ export function Review() {
                 </span>
                 <h3>
                   {queue === "ready"
-                    ? "All caught up. A good feeling."
-                    : "Nothing waiting on a check."}
+                    ? "All caught up."
+                    : "Nothing to check."}
                 </h3>
-                <p>
-                  {queue === "ready" && needsCheck.length > 0
-                    ? "There’s still a proposal that needs an independent check. It won’t enter your ready queue early."
-                    : "Your decisions are saved locally. Reset the demo to try the flow again."}
-                </p>
+                {queue === "ready" && needsCheck.length > 0 && (
+                  <p>One proposal still needs a check.</p>
+                )}
                 {queue === "ready" && needsCheck.length > 0 && (
                   <button
                     className="button secondary"
@@ -206,11 +193,7 @@ export function Review() {
             {state.decisions.length === 0 ? (
               <div className="empty-state">
                 <Clock3 size={26} />
-                <h3>Your decisions will live here.</h3>
-                <p>
-                  Review a sample proposal to try approval, feedback, and
-                  decline.
-                </p>
+                <h3>No decisions yet.</h3>
               </div>
             ) : (
               [...state.decisions].reverse().map((decision) => {
@@ -268,11 +251,7 @@ export function Review() {
             {state.additions.length === 0 ? (
               <div className="empty-state">
                 <FilePenLine size={27} />
-                <h3>Someone in mind?</h3>
-                <p>
-                  Use Add for review to save a name or portfolio URL to this
-                  demo.
-                </p>
+                <h3>Nothing added yet.</h3>
               </div>
             ) : (
               [...state.additions].reverse().map((addition) => (
@@ -576,10 +555,6 @@ function ReviewEntry({
                 <span>{finding}</span>
               </p>
             ))}
-            <small>
-              Demo checklist, revision{" "}
-              {submission.reviewer.revision ?? "unknown"}. No live reviewer run.
-            </small>
           </div>
         </details>
         <details className="review-disclosure">
@@ -599,19 +574,16 @@ function ReviewEntry({
                 </span>
               </div>
             ))}
-            <small>
-              Illustrative revision diff, not a live Notion comparison.
-            </small>
           </div>
         </details>
         <div className="review-question">
-          <span className="eyebrow">YOUR CALL</span>
+          <span className="eyebrow">Questions</span>
           {submission.questions.map((question) => (
             <p key={question}>{question}</p>
           ))}
         </div>
         <label htmlFor="review-feedback" className="feedback-label">
-          A note for the next pass{" "}
+          Note{" "}
           <span>Required to decline or request changes</span>
         </label>
         <textarea
@@ -624,17 +596,13 @@ function ReviewEntry({
             setNote(event.target.value);
             setError("");
           }}
-          placeholder="What works, what’s missing, or why it isn’t right…"
+          placeholder="Note"
         />
         {error && !editing && (
           <p className="form-error" role="alert">
             {error}
           </p>
         )}
-        <p className="fine-print">
-          Fictional entry. Detail edits and feedback stay in this browser,
-          separate from owner Notes.
-        </p>
       </div>
       <div className="review-work">
         <div className="work-stage">
@@ -717,21 +685,21 @@ function ReviewEntry({
                 editing
                   ? "Save or discard detail edits before deciding"
                   : ready
-                    ? "Save approval in this demo only"
-                    : "This revision needs an independent check"
+                    ? "Approve"
+                    : "Needs an independent check"
               }
             >
               <Check size={19} />
               <span>Approve</span>
             </button>
           </div>
-          <p>
-            {editing
-              ? "Save or discard detail edits before deciding."
-              : ready
-                ? "Your taste is the benchmark. Demo decisions do not publish or change Notion."
+          {(editing || !ready) && (
+            <p>
+              {editing
+                ? "Save or discard detail edits before deciding."
                 : "Approval is blocked until an independent check matches this revision."}
-          </p>
+            </p>
+          )}
         </div>
       </div>
     </article>

@@ -305,3 +305,15 @@ test("search never returns ineligible rows and applies explicit filters", async 
   assert.deepEqual(germany.results, []);
   await db.close();
 });
+
+test("Explore's projection still defaults Type to Person and Work Status to Unknown", async () => {
+  const { projectPage } = await import("./live/projection");
+  const entry = projectPage(
+    { id: "00000000-0000-0000-0000-000000000009", last_edited_time: "2026-11-01T00:00:00.000Z", properties: { Name: { type: "title", title: [{ plain_text: "X" }] }, "Entry Status": { type: "select", select: { name: "Verified" } }, Rating: { type: "select", select: { name: "5" } } } },
+    [],
+  );
+  assert.equal(entry.type, "Person");
+  assert.equal(entry.workStatus, "Unknown");
+  assert.equal(entry.status, "Verified");
+  assert.equal(entry.rating, 5);
+});

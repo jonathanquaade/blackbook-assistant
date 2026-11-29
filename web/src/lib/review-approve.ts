@@ -1,0 +1,167 @@
+import { entryValue, mergeEdits, type EditField, type EditValues } from "./live/review-schema";
+import type { ReviewEntry } from "./live/review";
+import { answerQuestion, confirmField, decide, saveEdits, setKnow, type QueueState } from "./review-queue";
+
+/**
+ * The approval gate (shadow mode, browser only). Approving must capture what a scraper cannot find:
+ * Jonathan's judgment fields. Required fields block approval until set; empty factual fields are offered
+ * but never block, since an empty fact can be the correct answer for someone hidden online.
+ */
+export const REQUIRED = ["Rating", "Familiarity", "Worked Together", "Work With?"] as const;
+export const FACTUAL = ["Type", "Capabilities", "Country", "Location", "Size", "Work Status", "Website", "Instagram", "LinkedIn"] as const;
+
+const isEmpty = (value: unknown) => value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
+
+/** Missing means empty, or "Unvetted" for Work With? (approving someone as Unvetted is a contradiction). */
+export function isMissing(name: string, value: unknown) {
+  return isEmpty(value) || (name === "Work With?" && value === "Unvetted");
+}
+
+export type SchemaStatus = "loading" | "ok" | "error";
+/** The gate fails closed: without the live schema we cannot know what is missing, so nothing is approved. */
+export const canApprove = (status: SchemaStatus) => status === "ok";
+
+export interface PromptQuestion {
+  /** Position in the entry's open-question list (0 based), the key answers are stored under. */
+  index: number;
+  text: string;
+  /** Every schema field the question names, in the order it names them, so each editor sits inline with its current value. */
+  fields: EditField[];
+}
+export interface PromptUnsure {
+  field: EditField;
+  reason: string | null;
+  confidence: number | null;
+}
+export type ApproveAttempt =
+  | { kind: "approve" }
+  | { kind: "prompt"; missing: EditField[]; optional: EditField[]; questions: PromptQuestion[]; unsure: PromptUnsure[] };
+
+/** What Jonathan has already answered or confirmed for this entry (stored locally). */
+export interface PromptMemory {
+  answers?: Record<string, unknown>;
+  confirmed?: Record<string, unknown>;
+}
+
+/**
+ * Approve opens the prompt when anything needs him: a missing required field, an unanswered open question,
+ * or a field the agent flagged unsure. Only the required fields block approval; questions and unsure fields
+ * never do. Only schema fields can be asked for.
+ */
+export function approveAttempt(schema: EditField[], original: ReviewEntry, edits?: EditValues, memory: PromptMemory = {}): ApproveAttempt {
+  const entry = mergeEdits(original, edits);
+  const missing = schema.filter((field) => (REQUIRED as readonly string[]).includes(field.name) && isMissing(field.name, entryValue(entry, field.name)));
+  const questions: PromptQuestion[] = questionList(original.openQuestions)
+    .map((text, index) => ({ index, text, fields: questionFields(text, schema) }))
+    .filter((question) => !memory.answers?.[String(question.index)]);
+  const unsure: PromptUnsure[] = (original.unsure ?? []).flatMap((item) => {
+    const field = schema.find((candidate) => candidate.name === item.field || (item.field === "Country" && candidate.name === "Location") || (item.field === "Location" && candidate.name === "Country"));
+    return field && !memory.confirmed?.[field.name] ? [{ field, reason: item.reason, confidence: item.confidence }] : [];
+  });
+  if (missing.length === 0 && questions.length === 0 && unsure.length === 0) return { kind: "approve" };
+  const optional = schema.filter((field) => (FACTUAL as readonly string[]).includes(field.name) && isEmpty(entryValue(entry, field.name)));
+  return { kind: "prompt", missing, optional, questions, unsure };
+}
+
+/**
+ * What a key press inside "Before you approve" does. Approving takes a deliberate act: a click on the Approve
+ * button, or Cmd/Ctrl+Enter, and only once the required fields are set. A bare Enter never approves: in a text
+ * input it only saves that answer, and on a button it just activates that button.
+ */
+export function gateKeyAction(key: string, mods: { ctrl: boolean; meta: boolean }, ready: boolean): "approve" | "none" {
+  return key === "Enter" && (mods.ctrl || mods.meta) && ready ? "approve" : "none";
+}
+
+/**
+ * A question counts as answered by: typed text, a Confirm tap (one-way), or, when it names fields, every one
+ * of those fields having a value set from its own editor. Touching only one of two named fields is not enough.
+ */
+export function questionAnswered(
+  question: Pick<PromptQuestion, "fields">,
+  state: { text?: string; confirmed?: boolean; touched?: string[]; hasValue?: (field: string) => boolean },
+): boolean {
+  if (state.text?.trim() || state.confirmed) return true;
+  const touched = state.touched ?? [];
+  return question.fields.length > 0 && question.fields.every((field) => touched.includes(field.name) && (state.hasValue?.(field.name) ?? true));
+}
+
+/** Confirm is one-way: adding an index that is already there changes nothing. Undo is the way back. */
+export const confirmOnce = (done: number[], index: number) => (done.includes(index) ? done : [...done, index]);
+
+/** Every required field the prompt asked for is set (and not Unvetted). */
+export const gateComplete = (missing: EditField[], values: EditValues) => missing.every((field) => !isMissing(field.name, values[field.name]));
+
+/** Confirming: the filled values join the entry's local edits, then Approve is recorded. */
+export const approveWith = (state: QueueState, id: string, payload: EditValues): QueueState =>
+  decide(saveEdits(state, id, payload), id, "approve", "");
+
+/** Whole field names only: "Work With" never matches "Worked". */
+const HINTS: Record<string, RegExp> = {
+  Rating: /\brating\b/i,
+  Familiarity: /\bfamiliarity\b/i,
+  "Worked Together": /\bworked together\b/i,
+  "Work With?": /\bwork with\b/i,
+};
+
+/** "1. Rating? 2. Familiarity?" or one per line, as a short list. */
+export function questionList(value: string): string[] {
+  const numbered = value.match(/\d+[.)]\s[\s\S]*?(?=\s\d+[.)]\s|$)/g);
+  const parts = numbered && numbered.length > 0 ? numbered : value.split(/\n+/);
+  return parts.map((part) => part.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean);
+}
+
+/**
+ * Each open question appears once, under the first missing field it names (in prompt order), so the
+ * agent's context sits beside the field without repeating.
+ */
+export function assignQuestions(questions: string[], missing: string[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const question of questions) {
+    const field = missing.find((name) => HINTS[name]?.test(question));
+    if (field) (out[field] ??= []).push(question);
+  }
+  return out;
+}
+
+const FIELD_HINTS: [string, RegExp][] = [
+  ["Rating", /\brating\b/i],
+  ["Familiarity", /\bfamiliarity\b/i],
+  ["Worked Together", /\bworked together\b/i],
+  ["Work With?", /\bwork with\b/i],
+  ["Capabilities", /\bcapabilit(y|ies)\b/i],
+  ["Type", /\btype\s*\?/i],
+  ["Country", /\b(country|location)\b/i],
+  ["Location", /\b(country|location)\b/i],
+  ["Size", /\bsize\b/i],
+  ["Work Status", /\bwork status\b/i],
+  ["Autonomy", /\bautonomy\b/i],
+  ["Website", /\bwebsite\b/i],
+  ["Instagram", /\binstagram\b/i],
+  ["LinkedIn", /\blinkedin\b/i],
+];
+
+/** Every schema field an open question names (whole names only), in the order the question names them. */
+export function questionFields(question: string, schema: EditField[]): EditField[] {
+  const found: { field: EditField; at: number }[] = [];
+  for (const [name, pattern] of FIELD_HINTS) {
+    const field = schema.find((candidate) => candidate.name === name);
+    const at = field ? question.search(pattern) : -1;
+    if (field && at >= 0 && !found.some((item) => item.field.name === field.name)) found.push({ field, at });
+  }
+  return found.sort((a, b) => a.at - b.at).map((item) => item.field);
+}
+
+/** Everything Jonathan did inside "Before you approve", applied to the local store in one step. */
+export interface PromptResult {
+  payload: EditValues;
+  answers: { index: number; question: string; answer: string; fieldSet?: { field: string; value: string } }[];
+  confirmations: { field: string; reason: string | null; value: string; looksRight: boolean }[];
+  know: string;
+}
+export function approvePrompt(state: QueueState, entryId: string, result: PromptResult): QueueState {
+  let next = saveEdits(state, entryId, result.payload);
+  for (const item of result.answers) next = answerQuestion(next, entryId, item.index, item.question, item.answer, item.fieldSet);
+  for (const item of result.confirmations) next = confirmField(next, entryId, item.field, item.reason, item.value, item.looksRight);
+  if (result.know.trim()) next = setKnow(next, entryId, result.know);
+  return decide(next, entryId, "approve", "");
+}

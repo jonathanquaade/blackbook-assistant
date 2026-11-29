@@ -1,0 +1,7 @@
+{"branch":"claude/review-live","range":"ea15fa1..0371738","date":"2026-11-29","verdict":"pass",
+"checks":{"test":"117/117 pass","lint":"pass","typecheck":"pass","build":"pass"},
+"tests_prove_change":"With review-approve.ts reverted to ea15fa1 and the new test file, 2 tests fail (two-field question, confirmOnce); 115 pass. Restored afterwards.",
+"findings":[
+{"severity":"nit","file":"web/src/components/live-review.tsx (questionDone wiring)","issue":"The wiring (touched list plus hasFieldValue from gateValues) is proven only by the browser run; unit tests cover questionAnswered and confirmOnce as pure functions, not the component state. Also hasFieldValue reads gateValues only, so a field prefilled from the entry but never touched does not count, which matches the intent.","fix":"Optional: component-level test if a harness is added."}],
+"browser":{"method":"Fake-Notion route mocks against a fresh next start (port 3470), 1440x900 only","familiarity_only":"Confirmed count 0, pending 3 questions unanswered (not answered): pass","then_worked_together":"Confirmed count 1, pending 2 questions unanswered (answered): pass","confirm_twice":"Rating? Confirm once: pending 1 question unanswered; pressed again: still confirmed, still 1: pass","non_get_requests":"0","note":"A stale server from v9 held port 3470 on the first attempt; rerun on a fresh server."},
+"hard_rules":{"no_notion_write":"pass: 0 non-GET requests","em_dashes":"pass: none in added lines","private_fields":"untouched","explore":"untouched","spec_gate":"shadow mode"}}

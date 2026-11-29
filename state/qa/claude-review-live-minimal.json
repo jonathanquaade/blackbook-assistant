@@ -1,0 +1,8 @@
+{"branch":"claude/review-live","commits":["b054e89","2e6acb1","5a3fe65"],"date":"2026-11-29","verdict":"fail",
+"checks":{"test":"79/79 pass","lint":"pass","typecheck":"pass","build":"pass","smoke":"pass"},
+"findings":[
+{"severity":"blocking","file":"web/src/app/globals.css:2937","issue":"At max-width 760px (portrait mobile) .sidebar-add is display:none and the topbar's Add for review button was deleted, so Add for review is unreachable on phones. Theme toggle remains reachable."},
+{"severity":"important","file":"web/src/app/globals.css:6-8,28-30","issue":"Contrast below 4.5:1: light --muted 4.02 on bg (3.98 sidebar, 3.86 ground); light --subtle 2.51; dark --subtle 3.83; light accent as text 3.75 bg / 3.62 sidebar. Dark text/muted/accent pass."},
+{"severity":"important","file":"web/src/components/live-explore.tsx","issue":"Keyword-only fallback indicator and the 'Freelance is work status, not availability' caveat removed; user can no longer tell degraded search."},
+{"severity":"nit","file":"web/scripts/build-index.ts:23-30","issue":"Catch-and-warn on sidecar read error: warning only, build ships empty review sidecar. Acceptable only because Review degrades to no images; recommend failing the build when NODE_ENV production/VERCEL and the sidecar is empty."}],
+"hard_rules":"No auth/eligibility/search/privacy code changed (diff touches only components, css, build-index, a comment). No em-dashes added in diff."}

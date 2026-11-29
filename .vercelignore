@@ -6,6 +6,7 @@
 /*
 !/web
 !/assets
+!/state
 
 # web: source only, no installs, build output, local data or env files.
 /web/node_modules
@@ -22,3 +23,9 @@
 !/assets/*/
 /assets/*/*
 !/assets/*/manifest.json
+
+# state: only the reviewer reports (the build keeps just each verdict word for the Review page ordering).
+/state/*
+!/state/review-feedback
+/state/review-feedback/*
+!/state/review-feedback/*.json

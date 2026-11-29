@@ -48,3 +48,13 @@ Function size is checked by `npm run smoke` (route trace plus instrumentation, p
 - Unchanged entries reuse their embeddings (keyed by content hash and model version).
 - Images are served through `/api/media` using short-lived signed Notion links, checked against the current eligibility list with a one-minute cache invalidated on every successful sync. A Notion URL already issued remains valid until Notion expires it.
 - `npm run eval` scores keyword-only and hybrid search on `blackbook/shortlist-benchmark.json` and writes `blackbook/stage1-eval.md`.
+
+## Live Review (stage 2, shadow mode)
+
+With live mode on, `/review` shows Jonathan's real Entry Status = Needs Review entries (about 800), owner-only (proxy matcher plus `requireOwner` in the page and both APIs). Without live mode it renders the fixture sandbox unchanged. It is read-only: Approve, Decline and Request changes write nothing to Notion; drafts live in the browser's local storage and the page says so.
+
+- `/api/review?offset=&limit=` serves the ordered queue in slices (the UI loads more as you move through it). The Notion query runs server side, 100 per Notion page, cached 60 s. It asks Notion for a fixed property list that excludes Images, Day Rate and Email (this takes the first load from about 33 s to about 6 s); the work images of each served slice are read per page and cached 60 s.
+- Order: Notes non-empty first (Notes text is read server side only to rank, never serialised), then reviewer verdict `pass`, then image count (the larger of the page's files and the manifest's files, since the light query omits Images), then newest edit.
+- Reviewer verdicts and work captions come from `state/review-feedback/<page-id>.json` and `assets/<page-id>/manifest.json`, bundled at build into `.blackbook-index/review-sidecar.json` (verdict word and allow-listed manifest fields only; `.vercelignore` lets only those files upload).
+- `/api/review-media?page=&file=` is owner-only and redirects to a freshly signed Notion URL, only when that page is in Needs Review right now (re-read from Notion, 60 s cache). Explore's `/api/media` rule is untouched.
+- The client payload is an explicit allow-list (`ReviewEntry`). Notes, Day Rate and Email never appear in it. AI Notes is agent-written and may itself mention a day rate; it is shown to the owner only.
