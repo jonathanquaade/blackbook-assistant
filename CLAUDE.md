@@ -280,6 +280,10 @@ signal but do not clear it (you cannot write Notes).
 Add words ONLY when there's real ambiguity ("LinkedIn says Pentagram, site says
 freelance — which?") or context that changes the answer ("(ex Partner-Dream)").
 CONDITIONAL: never ask for a field that already has a non-zero-state value.
+**State the fact, not where it lives (Jonathan, 2026-11-29).** Never cite Notion storage
+("Notes say", "your clip note", "the Name field", "AI Notes", "provenance") in a question.
+Write it as he'd say it: "Worked at Int Magic. Did you work together there?", not
+"Notes say 'Worked with Int Magic': did you work with X there?".
 Fully answered → clear the property.
 
 **Jonathan's revisit instructions** — he may write free text when setting Revisit:
