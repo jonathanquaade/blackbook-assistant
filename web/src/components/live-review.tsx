@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, MapPin, RotateCcw, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, MapPin, RotateCcw, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
 
 type Action = "approve" | "request-changes" | "reject";
@@ -93,20 +93,11 @@ export function LiveReview() {
   return (
     <div className="review-page page-enter">
       <div className="review-heading">
-        <div>
-          <span className="eyebrow">A CONSIDERED COLLECTION</span>
-          <h1>
-            Your eye. <span>The final say.</span>
-          </h1>
-          <p>Your real Needs Review entries, strongest candidates first.</p>
-        </div>
-        <span className="review-mode">
-          <ShieldCheck size={14} /> Owner review <span>Shadow</span>
-        </span>
+        <h1>Review</h1>
+        <p className="fine-print" role="note">
+          Shadow mode: not saved to Notion
+        </p>
       </div>
-      <p className="fine-print" role="note">
-        Shadow mode: decisions are not saved to Notion yet. Drafts below stay in this browser only.
-      </p>
       {error && (
         <p className="form-error" role="alert">
           {error}
@@ -114,7 +105,7 @@ export function LiveReview() {
       )}
       <div className="queue-toolbar">
         <div className="queue-pagination">
-          <span aria-live="polite">{entry ? `${index + 1} of ${total ?? entries.length}` : loading ? "Loading" : "Nothing in Needs Review"}</span>
+          <span aria-live="polite">{entry ? `${index + 1} of ${total ?? entries.length}` : loading ? "Loading" : "Nothing to review"}</span>
           <button className="icon-button" aria-label="Previous entry" disabled={index === 0} onClick={() => setIndex(index - 1)}>
             <ArrowLeft size={15} />
           </button>
@@ -129,7 +120,7 @@ export function LiveReview() {
         !loading &&
         !error && (
           <div className="empty-state review-empty">
-            <h3>Nothing is waiting in Needs Review.</h3>
+            <h3>Nothing to review.</h3>
           </div>
         )
       )}
@@ -177,7 +168,7 @@ function LiveEntry({ entry, draft, onSave }: { entry: ReviewEntry; draft?: Draft
 
   function decide(action: Action) {
     if (action !== "approve" && !note.trim()) {
-      setError(action === "reject" ? "Add a reason for declining this entry." : "Tell us what needs to change.");
+      setError(action === "reject" ? "Add a reason for declining this entry." : "Add what needs to change.");
       return;
     }
     setError("");
@@ -233,24 +224,22 @@ function LiveEntry({ entry, draft, onSave }: { entry: ReviewEntry; draft?: Draft
         )}
         {entry.openQuestions && (
           <div className="review-question">
-            <span className="eyebrow">OPEN QUESTIONS</span>
+            <span className="eyebrow">Open questions</span>
             <p>{entry.openQuestions}</p>
           </div>
         )}
         <label htmlFor="review-feedback" className="feedback-label">
-          A note for the next pass <span>Required to decline or request changes</span>
+          Note <span>Required to decline or request changes</span>
         </label>
-        <textarea id="review-feedback" rows={3} value={note} maxLength={3000} onChange={(event) => { setNote(event.target.value); setError(""); }} placeholder="What works, what is missing, or why it is not right" />
+        <textarea id="review-feedback" rows={3} value={note} maxLength={3000} onChange={(event) => { setNote(event.target.value); setError(""); }} placeholder="Note" />
         {error && (
           <p className="form-error" role="alert">
             {error}
           </p>
         )}
-        <p className="fine-print">
-          {draft?.action
-            ? `Local draft: ${LABEL[draft.action]}, ${new Date(draft.at).toLocaleString()}. Not saved to Notion.`
-            : "Local draft only. Not saved to Notion."}
-        </p>
+        {draft?.action && (
+          <p className="fine-print">{`Draft: ${LABEL[draft.action]}, ${new Date(draft.at).toLocaleString()}`}</p>
+        )}
       </div>
       <div className="review-work">
         <div className="work-stage">
@@ -313,7 +302,6 @@ function LiveEntry({ entry, draft, onSave }: { entry: ReviewEntry; draft?: Draft
               <span>Approve</span>
             </button>
           </div>
-          <p>Shadow mode: decisions are not saved to Notion yet.</p>
         </div>
       </div>
     </article>

@@ -4,7 +4,8 @@ import { sidecarFor, type SidecarEntry } from "./review-sidecar";
 /**
  * Stage 2 shadow Review: Jonathan's real Needs Review entries, read-only. The client payload
  * (ReviewEntry) is an explicit allow-list. Notes is read only to rank entries and never stored in
- * it; Day Rate and Email are never read at all.
+ * it. The Needs Review query fetches whole pages, so Day Rate and Email are retrieved from Notion but
+ * never serialized into ReviewEntry.
  */
 export interface ReviewWorkItem {
   file: string;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, CheckCheck, ChevronDown, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { ArrowRight, ArrowUp, CheckCheck, ChevronDown, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import type { LiveBrief } from "@/lib/live/brief";
 import type { LiveFilters, LiveResult } from "@/lib/live/search";
 import { hasSelectedWork } from "@/lib/live/project-work";
@@ -97,15 +97,11 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
   const filterCount = Object.values(filters).filter(Boolean).length;
   const groups = [
     {
-      title: query ? "Strong matches" : "Verified, rated 4 and 5",
-      description: query
-        ? "The entry's own work or tags closely match the brief. Not an availability check."
-        : "Everything Explore can show: your Verified entries rated 4 or 5, best rated first.",
+      title: query ? "Strong matches" : "",
       results: strong,
     },
     {
       title: "Possible matches",
-      description: "Partly related work or tags. Worth a look, not a confident recommendation.",
       results: weak,
     },
   ].filter((group) => group.results.length > 0);
@@ -132,24 +128,14 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
 
   return (
     <div className="explore-page page-enter">
-      <section className="explore-hero">
-        <div className="hero-eyebrow">
-          <span className="tiny-star">✳</span> YOUR CREATIVE NETWORK
-        </div>
-        <h1>
-          Good people.
-          <br className="mobile-break" /> <span>Great work.</span>
-        </h1>
-        <p>Find the right people by the work they do, not just the words in their bio.</p>
-      </section>
       <form className="brief-box" onSubmit={submit}>
         <div className="brief-input">
           <Search size={20} />
           <textarea
             id="brief-search"
             ref={inputRef}
-            aria-label="Describe the people or work you are looking for"
-            placeholder="Who are you looking for? Tell us a little about the project…"
+            aria-label="Describe the project"
+            placeholder="Describe the project"
             value={input}
             onChange={(event) => setInput(event.target.value)}
             rows={2}
@@ -163,19 +149,13 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
           />
         </div>
         <div className="brief-bottom">
-          <span>
-            <Sparkles size={13} /> A brief, not a search term.{" "}
-            <small>
-              {data?.mode === "keyword" ? "Keyword search (meaning search unavailable)." : "Searches meaning and keywords, privately on this server."}
-            </small>
-          </span>
+          <span />
           <button type="submit" className="search-submit" aria-label="Search Blackbook">
             <ArrowUp size={17} />
           </button>
         </div>
       </form>
       <div className="suggestions">
-        <span>Try a little inspiration</span>
         {examples.map((example) => (
           <button key={example} onClick={() => search(example)}>
             {example}
@@ -185,33 +165,28 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
       </div>
       {query && interpreted.length > 0 && (
         <div className="interpretation">
-          <span>Looking for</span>
-          {interpreted.map((term) => (
+                    {interpreted.map((term) => (
             <button key={term} className="intent-chip" onClick={() => removeTerm(term)} aria-label={`Remove ${term} from search`}>
               {term}
               <X size={11} />
             </button>
           ))}
           <button className="text-button" onClick={clear}>
-            Clear brief
+            Clear
           </button>
         </div>
       )}
       <div className="gallery-heading">
         <div>
           <h2>
-            {query ? "Your matches" : "Your rated network"} <span>{results.length.toString().padStart(2, "0")}</span>
+            {query ? "Matches" : "Explore"} <span>{results.length.toString().padStart(2, "0")}</span>
           </h2>
           <p>
-            Index built {built} · {entries} indexed
-            {data?.eligibilityCheckedAt ? ` · eligibility checked ${stamp(data.eligibilityCheckedAt)}` : ""}
-            {data && query ? ` · ${data.ms} ms` : ""}
+            Index {built} · {entries} entries
+            {data?.eligibilityCheckedAt ? ` · checked ${stamp(data.eligibilityCheckedAt)}` : ""}
           </p>
         </div>
         <div className="gallery-controls">
-          <span className="verified-label">
-            <CheckCheck size={13} /> Verified, rated 4 to 5 only
-          </span>
           <button
             className={`button small secondary ${showFilters ? "is-active" : ""}`}
             onClick={() => setShowFilters(!showFilters)}
@@ -257,7 +232,6 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
           <button className="text-button" onClick={() => setFilters({})}>
             Reset filters
           </button>
-          <small>Freelance describes work status, not current availability.</small>
         </div>
       )}
       {error ? (
@@ -267,24 +241,25 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
         </div>
       ) : loading && !data ? (
         <div className="empty-state">
-          <p>Loading your network…</p>
+          <p>Loading…</p>
         </div>
       ) : results.length > 0 ? (
         <div className={`result-groups ${loading ? "is-loading" : ""}`}>
           {query && strong.length === 0 && (
             <div className="result-group-heading">
-              <h3>No strong match in your rated catalog</h3>
-              <p>Nothing Verified and rated 4 or 5 clearly fits. The closest entries are below.</p>
+              <h3>No strong match</h3>
+              <p>Closest entries below.</p>
             </div>
           )}
           {groups.map((group) => (
             <section key={group.title} aria-label={group.title}>
-              <div className="result-group-heading">
-                <h3>
-                  {group.title} <span>{group.results.length}</span>
-                </h3>
-                <p>{group.description}</p>
-              </div>
+              {group.title && (
+                <div className="result-group-heading">
+                  <h3>
+                    {group.title} <span>{group.results.length}</span>
+                  </h3>
+                </div>
+              )}
               <div className="profile-grid">
                 {group.results.map((result, index) => {
                   const project = cover(result);
@@ -355,20 +330,11 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
           <span className="empty-icon">
             <Search size={25} />
           </span>
-          <h3>No match in your rated catalog.</h3>
-          <p>Nothing Verified and rated 4 or 5 fits this brief. Try fewer terms or relax a filter.</p>
+          <h3>No matches.</h3>
+          <p>Try fewer terms or fewer filters.</p>
           <button className="button secondary" onClick={clear}>
-            Clear brief and filters
+            Clear
           </button>
-        </div>
-      )}
-      {results.length > 0 && (
-        <div className="gallery-end">
-          <span />
-          <p>
-            That’s everyone who fits. <ArrowDown size={12} />
-          </p>
-          <span />
         </div>
       )}
       <LiveProfileDialog result={selected} onClose={() => setSelected(null)} />

@@ -20,7 +20,14 @@ async function main() {
   if (!fromBackup && !liveSetting("NOTION_API_KEY")) return console.log("Index build skipped: NOTION_API_KEY is not set. Live mode will report no index.");
   const { sidecarFile } = await import("../src/lib/live/review-sidecar");
   const { buildSidecar } = await import("../src/lib/live/review-sidecar-build");
-  const sidecar = buildSidecar();
+  let sidecar: ReturnType<typeof buildSidecar> = {};
+  try {
+    sidecar = buildSidecar();
+  } catch (error) {
+    // Review still works without images; say so loudly instead of shipping an empty sidecar silently.
+    console.warn(`Review sidecar WARNING: could not read the repository (${error instanceof Error ? error.message : "unknown error"}). Review will have no work images.`);
+  }
+  if (Object.keys(sidecar).length === 0) console.warn("Review sidecar WARNING: found zero entries under assets/ and state/review-feedback/. Review will have no work images or reviewer verdicts.");
   fs.mkdirSync(path.dirname(sidecarFile()), { recursive: true });
   fs.writeFileSync(sidecarFile(), JSON.stringify(sidecar));
   console.log(`Review sidecar built: ${Object.keys(sidecar).length} entries.`);

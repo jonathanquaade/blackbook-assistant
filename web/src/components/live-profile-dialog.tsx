@@ -62,7 +62,6 @@ export function LiveProfileDialog({ result, onClose }: { result: LiveResult | nu
                   Found in the entry: {result.matchedTerms.join(", ")}
                 </p>
               )}
-              <small>Evidence is the work and tags in your Notion entry. Availability is not known.</small>
             </section>
           )}
           <div className="section-heading">

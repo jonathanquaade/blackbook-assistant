@@ -15,7 +15,7 @@ export function Modal({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description: string;
+  description?: string;
   children: ReactNode;
   wide?: boolean;
 }) {
@@ -27,7 +27,7 @@ export function Modal({
           <div className="modal-heading">
             <div>
               <Dialog.Title>{title}</Dialog.Title>
-              <Dialog.Description>{description}</Dialog.Description>
+              {description && <Dialog.Description>{description}</Dialog.Description>}
             </div>
             <Dialog.Close className="icon-button" aria-label="Close dialog">
               <X size={18} />

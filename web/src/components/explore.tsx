@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  ArrowDown,
   ArrowRight,
   ArrowUp,
   Bookmark,
@@ -78,19 +77,14 @@ export function Explore({
   ).length;
   const groups = [
     {
-      title: query ? "Strong keyword matches" : "Verified samples",
-      description: query
-        ? "All remaining keywords matched demo fields. This is not a quality or availability judgment."
-        : "Fictional profiles for exploring the interface.",
+      title: query ? "Strong matches" : "",
       results: results.filter(
         (result) =>
           result.profile.status === "Verified" && result.tier === "strong",
       ),
     },
     {
-      title: "Weaker matches",
-      description:
-        "Partial keyword or close-spelling matches, not confident recommendations. Work status, type and discipline filters are still respected.",
+      title: "Possible matches",
       results: results.filter(
         (result) =>
           result.profile.status === "Verified" && result.tier === "weak",
@@ -98,8 +92,6 @@ export function Explore({
     },
     {
       title: "Needs Review · not verified",
-      description:
-        "Draft samples, shown only because you opted in. Not approved or ready to recommend.",
       results: results.filter(
         (result) => result.profile.status === "Needs Review",
       ),
@@ -125,37 +117,14 @@ export function Explore({
 
   return (
     <div className="explore-page page-enter">
-      <section className="explore-hero">
-        <div className="hero-eyebrow">
-          <span className="tiny-star">✳</span>{" "}
-          {shortlistOnly ? "KEPT CLOSE" : "YOUR CREATIVE NETWORK"}
-        </div>
-        <h1>
-          {shortlistOnly ? (
-            <>
-              The ones to <span>remember.</span>
-            </>
-          ) : (
-            <>
-              Good people.
-              <br className="mobile-break" /> <span>Great work.</span>
-            </>
-          )}
-        </h1>
-        <p>
-          {shortlistOnly
-            ? "A small collection for the next big thing. Saved privately on this browser."
-            : "Find the right people by the work they do, not just the words in their bio."}
-        </p>
-      </section>
       <form className="brief-box" onSubmit={submit}>
         <div className="brief-input">
           <Search size={20} />
           <textarea
             id="brief-search"
             ref={inputRef}
-            aria-label="Describe the people or work you are looking for"
-            placeholder="Who are you looking for? Tell us a little about the project…"
+            aria-label="Describe the project"
+            placeholder="Describe the project"
             value={input}
             onChange={(event) => setInput(event.target.value)}
             rows={2}
@@ -169,10 +138,7 @@ export function Explore({
           />
         </div>
         <div className="brief-bottom">
-          <span>
-            <Sparkles size={13} /> A brief, not a search term.{" "}
-            <small>Local keyword search in this preview.</small>
-          </span>
+          <span />
           <button
             type="submit"
             className="search-submit"
@@ -183,7 +149,6 @@ export function Explore({
         </div>
       </form>
       <div className="suggestions">
-        <span>Try a little inspiration</span>
         {examples.map((example) => (
           <button key={example} onClick={() => search(example)}>
             {example}
@@ -193,7 +158,6 @@ export function Explore({
       </div>
       {interpreted.length > 0 && (
         <div className="interpretation">
-          <span>Looking for</span>
           {interpreted.map((term) => (
             <button
               key={term}
@@ -206,35 +170,18 @@ export function Explore({
             </button>
           ))}
           <button className="text-button" onClick={clear}>
-            Clear brief
+            Clear
           </button>
         </div>
       )}
       <div className="gallery-heading">
         <div>
           <h2>
-            {query
-              ? "Your matches"
-              : shortlistOnly
-                ? "Your shortlist"
-                : "A few good people"}{" "}
+            {query ? "Matches" : shortlistOnly ? "Shortlist" : "Explore"}{" "}
             <span>{results.length.toString().padStart(2, "0")}</span>
           </h2>
-          <p>
-            {query
-              ? "Matched against demo facts and project descriptions."
-              : shortlistOnly
-                ? "Good taste deserves a place to live."
-                : "Thoughtfully collected. Ready for your next project."}
-          </p>
         </div>
         <div className="gallery-controls">
-          <span className="verified-label">
-            <CheckCheck size={13} />{" "}
-            {filters.includeNeedsReview
-              ? "Review status shown separately"
-              : "Verified samples only"}
-          </span>
           <label className="include-review">
             <input
               type="checkbox"
@@ -322,21 +269,19 @@ export function Explore({
           >
             Reset filters
           </button>
-          <small>
-            Freelance describes work status, not current availability.
-          </small>
         </div>
       )}
       {results.length > 0 ? (
         <div className="result-groups">
           {groups.map((group) => (
             <section key={group.title} aria-label={group.title}>
-              <div className="result-group-heading">
-                <h3>
-                  {group.title} <span>{group.results.length}</span>
-                </h3>
-                <p>{group.description}</p>
-              </div>
+              {group.title && (
+                <div className="result-group-heading">
+                  <h3>
+                    {group.title} <span>{group.results.length}</span>
+                  </h3>
+                </div>
+              )}
               <div className="profile-grid">
                 {group.results.map(
                   ({ profile, reason, missingTerms }, index) => {
@@ -461,32 +406,23 @@ export function Explore({
           </span>
           <h3>
             {shortlistOnly && !query && !filterCount
-              ? "A little empty. Full of possibility."
-              : "No close matches in this small collection."}
+              ? "Nothing saved yet."
+              : "No matches."}
           </h3>
           <p>
             {shortlistOnly && !query && !filterCount
-              ? "Save people from Explore and they’ll be right here when you need them."
-              : "Try fewer terms or relax a filter. Needs Review drafts are excluded unless you explicitly include them."}
+              ? "Save people from Explore."
+              : "Try fewer terms or fewer filters."}
           </p>
           {shortlistOnly && !query && !filterCount ? (
             <a className="button primary" href="/explore">
-              Find your people <ArrowRight size={14} />
+              Explore <ArrowRight size={14} />
             </a>
           ) : (
             <button className="button secondary" onClick={clear}>
-              Clear brief and filters
+              Clear
             </button>
           )}
-        </div>
-      )}
-      {results.length > 0 && (
-        <div className="gallery-end">
-          <span />
-          <p>
-            You’re in good company. <ArrowDown size={12} />
-          </p>
-          <span />
         </div>
       )}
       <ProfileDialog profile={selected} onClose={() => setSelected(null)} />
