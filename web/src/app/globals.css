@@ -3731,3 +3731,157 @@ main {
   gap: 14px;
   padding: 0;
 }
+
+/* Discreet search: one line, small text, Enter submits. */
+.brief-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  max-width: 560px;
+}
+.brief-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+.brief-box input {
+  flex: 1;
+  height: 100%;
+  border: 0;
+  box-shadow: none;
+  background: none;
+  font-size: 13px;
+  padding: 0;
+  color: var(--text);
+}
+.brief-box input::placeholder {
+  color: var(--subtle);
+}
+.keyword-flag {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.suggestions {
+  margin: 8px 0 20px;
+  gap: 6px;
+}
+.suggestions button {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+/* Shortlist: a collections panel beside the rail, people as a grid of cards. */
+.shortlist-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.collections {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 10px;
+  border-right: 1px solid var(--line);
+  background: var(--sidebar);
+}
+.collection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: left;
+}
+.collection span:last-child {
+  font-size: 11px;
+}
+.collection:hover,
+.collection.active {
+  background: var(--soft);
+  color: var(--text);
+}
+.collection-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.collection.quiet-add {
+  justify-content: flex-start;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.collection-new input {
+  width: 100%;
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.shortlist-layout .explore-page {
+  max-width: none;
+  padding-top: 20px;
+}
+.result-groups.compact .tag-list,
+.result-groups.compact .match-reason,
+.result-groups.compact .match-gaps {
+  display: none;
+}
+.card-menu {
+  position: absolute;
+  top: 10px;
+  right: 50px;
+  z-index: 3;
+}
+.card-menu summary {
+  list-style: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  cursor: pointer;
+}
+.card-menu summary::-webkit-details-marker {
+  display: none;
+}
+.card-menu-list {
+  position: absolute;
+  right: 0;
+  top: 34px;
+  min-width: 160px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+.card-menu-list label {
+  padding: 4px 6px;
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .shortlist-layout {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .collections {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}

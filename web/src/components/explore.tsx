@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import {
   ArrowRight,
-  ArrowUp,
   Bookmark,
   Check,
   CheckCheck,
   ChevronDown,
+  FolderPlus,
+  Plus,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -27,9 +28,42 @@ import {
   type Capability,
   type Profile,
 } from "@/lib/types";
+import { addCollection, COLLECTIONS_KEY, membersOf, parseCollections, removeCollection, toggleMember, type Collection } from "@/lib/collections";
 import { Artwork } from "./artwork";
 import { ProfileDialog } from "./profile-dialog";
 import { useWorkspace } from "./workspace-provider";
+
+const collectionListeners = new Set<() => void>();
+const readCollections = () => {
+  try {
+    return localStorage.getItem(COLLECTIONS_KEY) ?? "[]";
+  } catch {
+    return "[]";
+  }
+};
+let collectionsMemory: string | null = null;
+function useCollections() {
+  const raw = useSyncExternalStore(
+    (notify) => {
+      collectionListeners.add(notify);
+      return () => void collectionListeners.delete(notify);
+    },
+    () => collectionsMemory ?? readCollections(),
+    () => "[]",
+  );
+  const collections = useMemo(() => parseCollections(raw), [raw]);
+  const update = useCallback((change: (list: Collection[]) => Collection[]) => {
+    const next = JSON.stringify(change(parseCollections(collectionsMemory ?? readCollections())));
+    collectionsMemory = next;
+    try {
+      localStorage.setItem(COLLECTIONS_KEY, next);
+    } catch {
+      // Storage unavailable: collections live for this tab only.
+    }
+    collectionListeners.forEach((notify) => notify());
+  }, []);
+  return { collections, update };
+}
 
 const examples = [
   "Type-led food packaging",
@@ -49,7 +83,11 @@ export function Explore({
   const [showFilters, setShowFilters] = useState(false);
   const [muted, setMuted] = useState<string[]>([]);
   const [selected, setSelected] = useState<Profile | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const { collections, update: updateCollections } = useCollections();
+  const [selection, setSelection] = useState("all");
+  const [naming, setNaming] = useState(false);
+  const [newName, setNewName] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "k") {
@@ -62,7 +100,7 @@ export function Explore({
   }, []);
   const intent = interpretBrief(query);
   const pool = shortlistOnly
-    ? profiles.filter((profile) => state.shortlist.includes(profile.id))
+    ? profiles.filter((profile) => membersOf(collections, selection, state.shortlist).includes(profile.id))
     : profiles;
   const results = searchProfiles(pool, query, filters, muted);
   const interpreted = [
@@ -115,47 +153,29 @@ export function Explore({
     else setMuted([...muted, term]);
   }
 
-  return (
+  const body = (
     <div className="explore-page page-enter">
       <form className="brief-box" onSubmit={submit}>
-        <div className="brief-input">
-          <Search size={20} />
-          <textarea
-            id="brief-search"
-            ref={inputRef}
-            aria-label="Describe the project"
-            placeholder="Describe the project"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            rows={2}
-            maxLength={500}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                search(input);
-              }
-            }}
-          />
-        </div>
-        <div className="brief-bottom">
-          <span />
-          <button
-            type="submit"
-            className="search-submit"
-            aria-label="Search Blackbook"
-          >
-            <ArrowUp size={17} />
-          </button>
-        </div>
+        <Search size={15} />
+        <input
+          id="brief-search"
+          ref={inputRef}
+          aria-label="Describe the project"
+          placeholder="Describe the project"
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          maxLength={500}
+        />
       </form>
-      <div className="suggestions">
-        {examples.map((example) => (
-          <button key={example} onClick={() => search(example)}>
-            {example}
-            <ArrowUp size={11} />
-          </button>
-        ))}
-      </div>
+      {!shortlistOnly && (
+        <div className="suggestions">
+          {examples.map((example) => (
+            <button key={example} onClick={() => search(example)}>
+              {example}
+            </button>
+          ))}
+        </div>
+      )}
       {interpreted.length > 0 && (
         <div className="interpretation">
           {interpreted.map((term) => (
@@ -272,7 +292,7 @@ export function Explore({
         </div>
       )}
       {results.length > 0 ? (
-        <div className="result-groups">
+        <div className={shortlistOnly ? "result-groups compact" : "result-groups"}>
           {groups.map((group) => (
             <section key={group.title} aria-label={group.title}>
               {group.title && (
@@ -318,6 +338,25 @@ export function Explore({
                               <Bookmark size={15} />
                             )}
                           </button>
+                          {shortlistOnly && collections.length > 0 && (
+                            <details className="card-menu">
+                              <summary aria-label={`Collections for ${profile.name}`}>
+                                <FolderPlus size={14} />
+                              </summary>
+                              <div className="card-menu-list">
+                                {collections.map((collection) => (
+                                  <label key={collection.id}>
+                                    <input
+                                      type="checkbox"
+                                      checked={collection.ids.includes(profile.id)}
+                                      onChange={() => updateCollections((list) => toggleMember(list, collection.id, profile.id))}
+                                    />{" "}
+                                    {collection.name}
+                                  </label>
+                                ))}
+                              </div>
+                            </details>
+                          )}
                           <span className="work-count">
                             {profile.projects.length} projects
                           </span>
@@ -426,6 +465,52 @@ export function Explore({
         </div>
       )}
       <ProfileDialog profile={selected} onClose={() => setSelected(null)} />
+    </div>
+  );
+  if (!shortlistOnly) return body;
+  const shortlistedProfiles = profiles.filter((profile) => state.shortlist.includes(profile.id));
+  return (
+    <div className="shortlist-layout">
+      <aside className="collections" aria-label="Collections">
+        <button className={selection === "all" ? "collection active" : "collection"} onClick={() => setSelection("all")}>
+          All <span>{shortlistedProfiles.length}</span>
+        </button>
+        {collections.map((collection) => (
+          <button key={collection.id} className={selection === collection.id ? "collection active" : "collection"} onClick={() => setSelection(collection.id)}>
+            <span className="collection-name">{collection.name}</span>
+            <span>{membersOf(collections, collection.id, state.shortlist).length}</span>
+          </button>
+        ))}
+        {naming ? (
+          <form
+            className="collection-new"
+            onSubmit={(event) => {
+              event.preventDefault();
+              updateCollections((list) => addCollection(list, newName));
+              setNaming(false);
+              setNewName("");
+            }}
+          >
+            <input autoFocus aria-label="Collection name" placeholder="Name" value={newName} maxLength={60} onChange={(event) => setNewName(event.target.value)} onBlur={() => !newName && setNaming(false)} />
+          </form>
+        ) : (
+          <button className="collection quiet-add" onClick={() => setNaming(true)}>
+            <Plus size={13} /> New collection
+          </button>
+        )}
+        {selection !== "all" && (
+          <button
+            className="collection quiet-add"
+            onClick={() => {
+              updateCollections((list) => removeCollection(list, selection));
+              setSelection("all");
+            }}
+          >
+            Delete collection
+          </button>
+        )}
+      </aside>
+      {body}
     </div>
   );
 }

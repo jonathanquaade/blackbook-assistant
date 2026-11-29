@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, ArrowUp, CheckCheck, ChevronDown, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { ArrowRight, CheckCheck, ChevronDown, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import type { LiveBrief } from "@/lib/live/brief";
 import type { LiveFilters, LiveResult } from "@/lib/live/search";
 import { hasSelectedWork } from "@/lib/live/project-work";
@@ -45,7 +45,7 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
   const [error, setError] = useState<string | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [selected, setSelected] = useState<LiveResult | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -129,37 +129,22 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
   return (
     <div className="explore-page page-enter">
       <form className="brief-box" onSubmit={submit}>
-        <div className="brief-input">
-          <Search size={20} />
-          <textarea
-            id="brief-search"
-            ref={inputRef}
-            aria-label="Describe the project"
-            placeholder="Describe the project"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            rows={2}
-            maxLength={500}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                search(input);
-              }
-            }}
-          />
-        </div>
-        <div className="brief-bottom">
-          <span>{data?.mode === "keyword" && <small>Keyword search</small>}</span>
-          <button type="submit" className="search-submit" aria-label="Search Blackbook">
-            <ArrowUp size={17} />
-          </button>
-        </div>
+        <Search size={15} />
+        <input
+          id="brief-search"
+          ref={inputRef}
+          aria-label="Describe the project"
+          placeholder="Describe the project"
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          maxLength={500}
+        />
+        {data?.mode === "keyword" && <small className="keyword-flag">Keyword search</small>}
       </form>
       <div className="suggestions">
         {examples.map((example) => (
           <button key={example} onClick={() => search(example)}>
             {example}
-            <ArrowUp size={11} />
           </button>
         ))}
       </div>
