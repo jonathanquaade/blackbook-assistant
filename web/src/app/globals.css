@@ -1,36 +1,40 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #fafafa;
-  --panel: #fff;
-  --sidebar: #fafafa;
-  --text: #1a1a1a;
-  --muted: #6b6b6b;
-  --subtle: #9a9a9a;
-  --line: #ececec;
-  --soft: #f2f2f2;
-  --accent: #1a1a1a;
-  --accent-soft: #f0f0f0;
-  --green: #547d67;
-  --green-soft: #edf5ef;
+  --bg: rgb(252 252 252);
+  --panel: rgb(255 255 255);
+  --sidebar: rgb(248 248 248);
+  --ground: rgb(237 237 237);
+  --text: rgb(25 25 25);
+  --muted: rgb(25 25 25 / 0.56);
+  --subtle: rgb(25 25 25 / 0.4);
+  --line: rgb(0 0 0 / 0.08);
+  --line-2: rgb(0 0 0 / 0.06);
+  --soft: rgb(0 0 0 / 0.04);
+  --accent: rgb(49 124 255);
+  --accent-soft: rgb(49 124 255 / 0.08);
+  --green: rgb(0 165 88);
+  --green-soft: rgb(0 165 88 / 0.1);
   --danger: #b65c59;
-  --shadow: none;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --radius: 10px;
   color-scheme: light;
 }
 [data-theme="dark"] {
-  --bg: #111111;
-  --panel: #181818;
-  --sidebar: #111111;
-  --text: #ededed;
-  --muted: #9a9a9a;
-  --subtle: #6f6f6f;
-  --line: #2a2a2a;
-  --soft: #222222;
-  --accent: #ededed;
-  --accent-soft: #242424;
-  --green: #9ac5a9;
-  --green-soft: #20372c;
+  --bg: rgb(20 20 20);
+  --panel: rgb(31 31 31);
+  --sidebar: rgb(25 25 25);
+  --ground: rgb(15 15 15);
+  --text: rgb(255 255 255 / 0.9);
+  --muted: rgb(255 255 255 / 0.52);
+  --subtle: rgb(255 255 255 / 0.4);
+  --line: rgb(255 255 255 / 0.08);
+  --line-2: rgb(255 255 255 / 0.04);
+  --soft: rgb(255 255 255 / 0.06);
+  --accent: rgb(73 176 255);
+  --accent-soft: rgb(73 176 255 / 0.12);
+  --green: rgb(0 236 126);
+  --green-soft: rgb(0 236 126 / 0.1);
   --danger: #e59e98;
   --shadow: none;
   color-scheme: dark;
@@ -53,8 +57,8 @@ body {
     sans-serif;
   color: var(--text);
   font-size: 13px;
-  line-height: 1.5;
-  letter-spacing: -0.015em;
+  line-height: 18px;
+  letter-spacing: -0.005em;
   -webkit-font-smoothing: antialiased;
 }
 button,
@@ -96,8 +100,8 @@ a {
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible {
-  outline: 2px solid #5c90bc;
-  outline-offset: 3px;
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
 }
 h1,
 h2,
@@ -3813,6 +3817,9 @@ main {
   background: var(--soft);
   color: var(--text);
 }
+.nav-item:hover:not(.active) {
+  background: var(--soft);
+}
 .nav-count {
   background: none;
   border: 0;
@@ -3844,18 +3851,18 @@ main {
   box-shadow: none;
 }
 .button.primary {
-  background: #111;
+  background: rgb(25 25 25);
   color: #fff;
 }
 [data-theme="dark"] .button.primary {
-  background: #ededed;
-  color: #111;
+  background: #fff;
+  color: rgb(25 25 25);
 }
 .review-heading h1,
 .gallery-heading h2 {
-  font-size: 20px;
-  letter-spacing: -0.4px;
-  font-weight: 500;
+  font-size: 17px;
+  letter-spacing: -0.2px;
+  font-weight: 600;
 }
 .profile-card,
 .review-card,
