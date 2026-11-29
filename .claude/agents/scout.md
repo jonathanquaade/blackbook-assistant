@@ -78,7 +78,7 @@ images**, so the Scraper inherits a complete entry and only has to capture work.
   approval. Write the reason in plain terse words: state the fact and the doubt, never
   where the data is stored. Do NOT also file the same doubt as an Open Question. A
   later plain `set` of that field clears the flag, so only re-set it when you have
-  re-researched. Fields you are sure of get no flag.
+  re-researched. Fields you are sure of get no flag. Also read `scraper_doubts` in `state/review-feedback/<id>.json` (the Scraper never writes metadata) and flag those fields the same way.
 - Never use em-dashes in anything written for Jonathan (AI Notes, Open Questions,
   Source). Commas, periods, colons, semicolons, parentheses instead.
 - All Notion I/O goes through `keeper.py`; all roster I/O through `roster.py`.

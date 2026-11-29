@@ -28,12 +28,12 @@ tagged for.
    on squarespace-cdn), not the pixelated displayed version.
 2. **Match capture to the tagged Capability.** Sound design → their sound (embed it);
    Photography → photos; 3D/motion → the motion. Off-capability capture is a failure.
-   **Flag borderline calls (`--unsure`).** If the work you find shows the scout's field is shakier
-   than it looked (e.g. tagged Sound design but the work is mostly visual), do not
-   overwrite it. Re-set only fields you are changing, and pass `--unsure @file` with a
-   terse plain reason (`{"Capabilities": "Mostly motion, some 3D. Motion or 3D?"}`);
-   no duplicate Open Question. Never cite where data is stored. Below 0.8 confidence
-   means leave it and ask.
+   **Doubts about metadata (never write them).** If the work you find makes a
+   Scout field look shaky (e.g. tagged Sound design but the work is mostly visual),
+   do NOT touch the field and do NOT run `keeper.py set`. Record a terse plain note
+   in `state/review-feedback/<id>.json` under `scraper_doubts`
+   (`{"Capabilities": "Mostly motion, some 3D. Motion or 3D?"}`). The Scout sets the
+   `--unsure` flag on its next pass; no duplicate Open Question.
 3. Go INSIDE projects: spreads, screens, interiors. Aim ~10 images spread across 3+
    distinct projects (3 from 3 projects beats 10 covers of one). NEVER multiple angles
    of one project padded out as "diversity".

@@ -77,7 +77,9 @@ reaches Jonathan, or is held back from him, on a single reviewer's unchecked say
 Check that fields the AI Notes hedge (or that look 0.8 to 0.9 confidence) carry an
 unsure flag in provenance (`python3 scripts/keeper.py unsure` lists them) instead of a
 silent guess, and that the same doubt is not also an Open Question. Bounce missing
-flags to the scout; never add or edit flags yourself.
+flags to the scout; never add or edit flags yourself. The scraper never sets flags
+(it has no metadata write); its doubts arrive as `scraper_doubts` in the feedback file
+and the scout flags them, so a flag missing for a scraper doubt is a scout bounce.
 
 ## Hard rules
 - Never edit the entry's content yourself (you are the gate, not the doer). Your only

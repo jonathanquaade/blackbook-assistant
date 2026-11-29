@@ -355,7 +355,8 @@ def archive_raw(page_id, label, text):
 def _parse_flag_map(raw, label, fields, kind):
     """Validate an --unsure / --confidence JSON map against the fields being set."""
     if raw is None: return {}
-    m = json.loads(raw)
+    try: m = json.loads(raw)
+    except ValueError as e: sys.exit(f'--{label}: malformed JSON ({e})')
     if not isinstance(m, dict): sys.exit(f'--{label} must be a JSON object {{"Field": value}}')
     for k, v in m.items():
         if k not in fields:
@@ -726,12 +727,23 @@ def cmd_merge_options(field, mapping, dry_run=True, only=None, limit=None, delet
         api(f'databases/{DB}', {'properties': {field: {kind: {'options': keep}}}})
         print(f'deleted options from {field}: {sorted(o for o in mapping if o in names)}')
 
+def _roster_names():
+    names = {}
+    path = os.path.join(REPO, 'state', 'roster', 'designers.jsonl')
+    if os.path.exists(path):
+        for line in open(path):
+            try: r = json.loads(line)
+            except ValueError: continue
+            if r.get('notion_page_id') and r.get('Name'): names[r['notion_page_id']] = r['Name']
+    return names
+
 def cmd_unsure(limit=None):
     """List entries with unsure fields, read from state/provenance (no Notion call).
-    One JSON line per entry: page_id, name (from the roster mirror if present, else
-    null) and {field: {unsure, confidence, value}}. For the orchestrator."""
+    One JSON line per entry: page_id, name (provenance Name, else the designer
+    roster JSONL by notion_page_id, else null) and {field: {unsure, confidence, value}}. For the orchestrator."""
     d = os.path.join(REPO, 'state', 'provenance')
     n = 0
+    rnames = _roster_names()
     for fn in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         if not fn.endswith('.json'): continue
         try: rec = json.load(open(os.path.join(d, fn)))
@@ -740,7 +752,7 @@ def cmd_unsure(limit=None):
                    for f, r in rec.get('fields', {}).items() if isinstance(r, dict) and r.get('unsure')}
         if not flagged: continue
         print(json.dumps({'page_id': rec.get('page_id', fn[:-5]),
-                          'name': (rec['fields'].get('Name') or {}).get('value'),
+                          'name': (rec['fields'].get('Name') or {}).get('value') or rnames.get(rec.get('page_id', fn[:-5])),
                           'unsure': flagged}, ensure_ascii=False))
         n += 1
         if limit and n >= limit: break
@@ -786,8 +798,12 @@ if __name__ == '__main__':
     elif cmd == 'get': cmd_get(a[1])
     elif cmd == 'set':
         src = a[a.index('--source') + 1] if '--source' in a else None
-        uns = a[a.index('--unsure') + 1] if '--unsure' in a else None
-        conf = a[a.index('--confidence') + 1] if '--confidence' in a else None
+        def flagval(fl):
+            if fl not in a: return None
+            i = a.index(fl)
+            if i + 1 >= len(a) or a[i + 1].startswith('--'): sys.exit(f'{fl} needs @file or - (JSON map)')
+            return a[i + 1]
+        uns, conf = flagval('--unsure'), flagval('--confidence')
         cmd_set(a[1], a[2], src, from_jonathan='--from-jonathan' in a, unsure=uns, confidence=conf)
     elif cmd == 'unsure':
         cmd_unsure(int(a[a.index('--limit') + 1]) if '--limit' in a else None)
