@@ -137,6 +137,13 @@ know exactly what to fix.
       gate failure on its own -- record it as a note, do not FAIL/bounce an entry for
       source_url alone. Fail only if `set_by` is wrong or a fact was written below the
       confidence floor.
+- [ ] **Borderline fields flagged, not silently guessed.** Any field the AI Notes
+      hedge, or that reads 0.8 to 0.9 confidence or doubtful (Type, Capabilities,
+      Work Status, Autonomy, employer), carries an unsure flag in provenance
+      (`keeper.py unsure` lists them; `fields[F].unsure` is a terse plain reason that
+      does not cite where data is stored). FAIL if a hedged field has no flag, or if
+      the same doubt is duplicated as an Open Question. Do not demand flags on fields
+      that are well sourced.
 - [ ] **No em-dashes** anywhere written for Jonathan (AI Notes, Open Questions,
       captions, AND body paragraph blocks). NOTE (2026-07-11): keeper.py upload
       hardcodes an em-dash in the paragraph metadata line it appends below each embed

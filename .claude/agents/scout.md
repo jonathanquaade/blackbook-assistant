@@ -69,6 +69,16 @@ images**, so the Scraper inherits a complete entry and only has to capture work.
 ## Hard rules
 - Never write Notes, never set Verified, never write a judgment field beyond its
   zero-state. Write a fact only at >=0.8 confidence; otherwise leave it empty or ask.
+- **Flag borderline fields (`--unsure`).** When you write a field at 0.8 to 0.9
+  confidence, or with a real doubt (Type, Capabilities, Work Status, Autonomy,
+  employer, Country, Size), pass `--unsure @file` to `keeper.py set` with a JSON map
+  `{"Capabilities": "Mostly web work, some brand. Web design or Identity systems?"}`
+  (optionally `--confidence @file` with `{"Capabilities": 0.85}`; below 0.8 is refused,
+  leave it empty or ask instead). Jonathan's web app asks him to confirm these at
+  approval. Write the reason in plain terse words: state the fact and the doubt, never
+  where the data is stored. Do NOT also file the same doubt as an Open Question. A
+  later plain `set` of that field clears the flag, so only re-set it when you have
+  re-researched. Fields you are sure of get no flag.
 - Never use em-dashes in anything written for Jonathan (AI Notes, Open Questions,
   Source). Commas, periods, colons, semicolons, parentheses instead.
 - All Notion I/O goes through `keeper.py`; all roster I/O through `roster.py`.

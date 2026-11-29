@@ -317,7 +317,8 @@ explore. The loop that makes the system improve instead of re-solving:
 
 Inventory:
 - keeper.py — all Notion I/O: work lists, get/set (contract guards,
-  --from-jonathan), set-notes (relocate his body words), ask, status,
+  --from-jonathan; `--unsure @f` / `--confidence @f` flag borderline fields into
+  provenance for the web approve prompt, `unsure` lists them), set-notes (relocate his body words), ask, status,
   stamp-verified (date newly-Verified entries), upload (captioned Work sections +
   embed/bookmark non-image work), body-reset, browser log. EVERY Notion write goes
   through it; never raw API in sessions. Every metadata write also mirrors into the

@@ -72,6 +72,13 @@ the entry, then rule on each failing check the first reviewer raised:
 Either way the entry ends in Needs Review; the point of adjudication is that nothing
 reaches Jonathan, or is held back from him, on a single reviewer's unchecked say-so.
 
+## Borderline fields
+
+Check that fields the AI Notes hedge (or that look 0.8 to 0.9 confidence) carry an
+unsure flag in provenance (`python3 scripts/keeper.py unsure` lists them) instead of a
+silent guess, and that the same doubt is not also an Open Question. Bounce missing
+flags to the scout; never add or edit flags yourself.
+
 ## Hard rules
 - Never edit the entry's content yourself (you are the gate, not the doer). Your only
   Notion write is the status flip on a pass.
