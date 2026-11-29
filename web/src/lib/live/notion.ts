@@ -59,11 +59,19 @@ export async function queryEligiblePages() {
  * The caller re-checks status on each page and strips fields it must not keep (Notes, Day Rate, Email).
  */
 export async function queryNeedsReviewPages() {
+  // Measured against the real database: with Images the query is ~4 s per 100 entries (2.6 MB), without it
+  // ~0.5 s. Images are read per served page instead (retrievePage). Day Rate and Email are never requested.
+  const wanted = [
+    "Name", "Entry Status", "Type", "Capabilities", "Location", "Size", "Work Status", "Works At", "Works At Link",
+    "Autonomy", "Website", "Instagram", "LinkedIn", "AI Notes", "Open Questions", "Source", "Rating", "Familiarity",
+    "Worked Together", "Work With?", "Notes",
+  ];
+  const query = wanted.map((name) => `filter_properties=${encodeURIComponent(name)}`).join("&");
   const pages: NotionPage[] = [];
   let cursor: string | undefined;
   do {
     const result = await notion<{ results: NotionPage[]; has_more: boolean; next_cursor: string | null }>(
-      `databases/${databaseId()}/query`,
+      `databases/${databaseId()}/query?${query}`,
       {
         method: "POST",
         body: { page_size: 100, start_cursor: cursor, filter: { property: "Entry Status", select: { equals: "Needs Review" } } },

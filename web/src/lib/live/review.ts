@@ -83,6 +83,8 @@ export interface RankedEntry {
   entry: ReviewEntry;
   /** Server-side only. Never serialised. */
   hasNotes: boolean;
+  /** Images for ordering: the larger of the page's files and the non-rejected manifest files. */
+  imageCount: number;
 }
 
 export function projectReviewEntry(
@@ -123,12 +125,13 @@ export function projectReviewEntry(
     items,
     embeds,
   };
-  return { entry, hasNotes: text(prop(page, "Notes")).length > 0 };
+  const manifestFiles = new Set(sidecar.manifest.filter((item) => item.file && !item.rejected).map((item) => item.file));
+  return { entry, hasNotes: text(prop(page, "Notes")).length > 0, imageCount: Math.max(items.length, manifestFiles.size) };
 }
 
 /** Decision value first: Notes written, reviewer pass, most images, newest edit. */
 export function orderReview(entries: RankedEntry[]) {
-  const imageCount = (item: RankedEntry) => item.entry.items.length;
+  const imageCount = (item: RankedEntry) => item.imageCount;
   return [...entries].sort(
     (a, b) =>
       Number(b.hasNotes) - Number(a.hasNotes) ||
@@ -139,19 +142,19 @@ export function orderReview(entries: RankedEntry[]) {
   );
 }
 
-interface Signed {
-  url: string;
-  expires: number;
-}
 export interface ReviewSnapshot {
   at: number;
+  /** Ordered, light entries (no work images yet; those are filled in per served page). */
   entries: ReviewEntry[];
-  /** `${pageId}/${file}` to the current signed Notion URL, for pages in Needs Review only. */
-  files: Map<string, Signed>;
+  ids: Set<string>;
+  employerIds: Map<string, string>;
 }
 
 export interface ReviewDeps {
+  /** The Needs Review query, without Images, Day Rate or Email. */
   load: () => Promise<NotionPage[]>;
+  /** One full page, for its Images and a fresh status check. */
+  retrieve: (id: string) => Promise<NotionPage>;
   employerName: (id: string) => Promise<string | null>;
   sidecar?: (id: string) => SidecarEntry;
   now?: () => number;
@@ -159,31 +162,31 @@ export interface ReviewDeps {
 
 export const REVIEW_TTL_MS = 60_000;
 
-/** One in-memory snapshot, refreshed at most every 60 s. A failed refresh fails closed (no stale reuse). */
+interface Hydrated {
+  at: number;
+  entry: ReviewEntry | null;
+  /** file name to current signed Notion URL */
+  files: Map<string, { url: string; expires: number }>;
+}
+
+/** In-memory snapshots, each refreshed at most every 60 s. A failed refresh fails closed (no stale reuse). */
 export function createReviewStore(deps: ReviewDeps) {
   const now = deps.now ?? Date.now;
+  const sidecar = deps.sidecar ?? sidecarFor;
   let snapshot: ReviewSnapshot | undefined;
   let inflight: Promise<ReviewSnapshot> | undefined;
+  const hydrated = new Map<string, Hydrated>();
 
   async function refresh(): Promise<ReviewSnapshot> {
     const pages = (await deps.load()).filter(isNeedsReview);
-    const ids = [...new Set(pages.flatMap(worksAt))];
-    const employerNames: Record<string, string> = {};
-    for (let i = 0; i < ids.length; i += 8)
-      await Promise.all(
-        ids.slice(i, i + 8).map(async (id) => {
-          const name = await deps.employerName(id).catch(() => null);
-          if (name) employerNames[id] = name;
-        }),
-      );
-    const files = new Map<string, Signed>();
+    const employerIds = new Map<string, string>();
     const ranked = pages.map((page) => {
-      const list = (prop(page, "Images")?.files as { name: string; type: string; file?: { url: string; expiry_time: string } }[] | undefined) ?? [];
-      for (const item of list)
-        if (item.type === "file" && item.file) files.set(`${page.id}/${item.name}`, { url: item.file.url, expires: Date.parse(item.file.expiry_time) });
-      return projectReviewEntry(page, (deps.sidecar ?? sidecarFor)(page.id), employerNames);
+      const employerId = worksAt(page)[0];
+      if (employerId) employerIds.set(page.id, employerId);
+      return projectReviewEntry(page, sidecar(page.id), {});
     });
-    snapshot = { at: now(), entries: orderReview(ranked).map((item) => item.entry), files };
+    const entries = orderReview(ranked).map((item) => item.entry);
+    snapshot = { at: now(), entries, ids: new Set(entries.map((entry) => entry.id)), employerIds };
     return snapshot;
   }
 
@@ -200,19 +203,52 @@ export function createReviewStore(deps: ReviewDeps) {
     }
   }
 
+  /** The full page with its work, cached 60 s. entry is null when the page is no longer in Needs Review. */
+  const pending = new Map<string, Promise<Hydrated>>();
+  function hydrate(id: string, snap: ReviewSnapshot): Promise<Hydrated> {
+    const hit = hydrated.get(id);
+    if (hit && now() - hit.at < REVIEW_TTL_MS) return Promise.resolve(hit);
+    // Twenty thumbnails ask at once; they share one read of the page.
+    let job = pending.get(id);
+    if (!job) {
+      job = load(id, snap).finally(() => pending.delete(id));
+      pending.set(id, job);
+    }
+    return job;
+  }
+  async function load(id: string, snap: ReviewSnapshot): Promise<Hydrated> {
+    const page = await deps.retrieve(id);
+    const files = new Map<string, { url: string; expires: number }>();
+    let entry: ReviewEntry | null = null;
+    if (isNeedsReview(page)) {
+      const list = (prop(page, "Images")?.files as { name: string; type: string; file?: { url: string; expiry_time: string } }[] | undefined) ?? [];
+      for (const item of list)
+        if (item.type === "file" && item.file) files.set(item.name, { url: item.file.url, expires: Date.parse(item.file.expiry_time) });
+      const employerId = snap.employerIds.get(id);
+      const employer = employerId ? await deps.employerName(employerId).catch(() => null) : null;
+      entry = projectReviewEntry(page, sidecar(id), employer && employerId ? { [employerId]: employer } : {}).entry;
+    }
+    const result = { at: now(), entry, files };
+    if (hydrated.size > 200) hydrated.clear();
+    hydrated.set(id, result);
+    return result;
+  }
+
   return {
     current,
     async page(offset: number, limit: number) {
-      const { entries } = await current();
+      const snap = await current();
       const start = Math.max(0, Math.floor(offset) || 0);
       const size = Math.min(Math.max(1, Math.floor(limit) || 12), 50);
-      const slice = entries.slice(start, start + size);
-      return { entries: slice, total: entries.length, nextOffset: start + size < entries.length ? start + size : null };
+      const slice = snap.entries.slice(start, start + size);
+      const full = await Promise.all(slice.map((entry) => hydrate(entry.id, snap).then((h) => h.entry ?? entry)));
+      return { entries: full, total: snap.entries.length, nextOffset: start + size < snap.entries.length ? start + size : null };
     },
     /** A signed URL only when the page is, right now, in Needs Review and holds that file. */
     async signedUrl(pageId: string, file: string) {
-      const { files } = await current();
-      const signed = files.get(`${pageId}/${file}`);
+      const snap = await current();
+      if (!snap.ids.has(pageId)) return null;
+      const signed = (await hydrate(pageId, snap)).files.get(file);
       return signed && signed.expires - now() > 5 * 60_000 ? signed.url : null;
     },
   };

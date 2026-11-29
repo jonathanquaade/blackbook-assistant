@@ -13,4 +13,4 @@ async function employerName(id: string) {
 }
 
 const shared = globalThis as unknown as { __blackbookReview?: ReturnType<typeof createReviewStore> };
-export const reviewStore = () => (shared.__blackbookReview ??= createReviewStore({ load: queryNeedsReviewPages, employerName }));
+export const reviewStore = () => (shared.__blackbookReview ??= createReviewStore({ load: queryNeedsReviewPages, retrieve: retrievePage, employerName }));

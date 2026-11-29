@@ -4,6 +4,7 @@ import { reviewStore } from "@/lib/live/review-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 /** Owner-only. Signs a fresh link only for a file on a page that is in Needs Review right now. */
 export async function GET(request: NextRequest) {

@@ -4,6 +4,7 @@ import { reviewStore } from "@/lib/live/review-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 

@@ -83,6 +83,7 @@ test("store serves only Needs Review pages, caches 60 s, and paginates", async (
   const pages = [page(1), page(2, { status: "Verified" }), page(3, { status: "Rejected" }), page(4, { archived: true }), page(5, { notes: "n" })];
   const store = createReviewStore({
     load: async () => (loads++, pages),
+    retrieve: async (id) => pages.find((p) => p.id === id)!,
     employerName: async () => null,
     sidecar: () => side(),
     now: () => t,
@@ -102,7 +103,7 @@ test("store serves only Needs Review pages, caches 60 s, and paginates", async (
 
 test("review-media signs only files on pages currently in Needs Review", async () => {
   const pages = [page(1), page(2, { status: "Verified" }), page(3, { status: "Rejected" }), page(4, { archived: true })];
-  const store = createReviewStore({ load: async () => pages, employerName: async () => null, sidecar: () => side() });
+  const store = createReviewStore({ load: async () => pages, retrieve: async (id) => pages.find((p) => p.id === id)!, employerName: async () => null, sidecar: () => side() });
   assert.match((await store.signedUrl(ID(1), "a.jpg")) ?? "", /^https:\/\/files\.test\/a\.jpg/);
   for (const n of [2, 3, 4]) assert.equal(await store.signedUrl(ID(n), "a.jpg"), null, `page ${n}`);
   assert.equal(await store.signedUrl(ID(1), "other.jpg"), null);
@@ -112,7 +113,7 @@ test("review-media signs only files on pages currently in Needs Review", async (
 test("a page that leaves Needs Review stops being signable after the cache window", async () => {
   let t = 5_000_000;
   let current = [page(1)];
-  const store = createReviewStore({ load: async () => current, employerName: async () => null, sidecar: () => side(), now: () => t });
+  const store = createReviewStore({ load: async () => current, retrieve: async (id) => current.find((p) => p.id === id)!, employerName: async () => null, sidecar: () => side(), now: () => t });
   assert.ok(await store.signedUrl(ID(1), "a.jpg"));
   current = [page(1, { status: "Verified" })];
   t += 61_000;
@@ -122,7 +123,7 @@ test("a page that leaves Needs Review stops being signable after the cache windo
 test("a failed Notion read fails closed instead of reusing old data", async () => {
   let t = 1;
   let fail = false;
-  const store = createReviewStore({ load: async () => { if (fail) throw new Error("down"); return [page(1)]; }, employerName: async () => null, sidecar: () => side(), now: () => t });
+  const store = createReviewStore({ load: async () => { if (fail) throw new Error("down"); return [page(1)]; }, retrieve: async () => page(1), employerName: async () => null, sidecar: () => side(), now: () => t });
   assert.equal((await store.page(0, 5)).total, 1);
   fail = true;
   t += 61_000;
@@ -147,4 +148,27 @@ test("owner gating: no credentials means 401, live mode off means 404", async ()
     if (originalLoop === undefined) delete process.env.BLACKBOOK_ALLOW_HTTP_LOOPBACK;
     else process.env.BLACKBOOK_ALLOW_HTTP_LOOPBACK = originalLoop;
   }
+});
+
+test("employer names are looked up only for the served slice", async () => {
+  const asked: string[] = [];
+  const pages = [1, 2, 3].map((n) => page(n, { relation: [ID(100 + n)] }));
+  const store = createReviewStore({
+    load: async () => pages,
+    retrieve: async (id) => pages.find((p) => p.id === id)!,
+    employerName: async (id) => (asked.push(id), "Acme Studio"),
+    sidecar: () => side(),
+  });
+  const slice = await store.page(0, 2);
+  assert.equal(slice.entries[0].employer, "Acme Studio");
+  assert.equal(asked.length, 2);
+});
+
+test("a page that left Needs Review inside the cache window is not signed", async () => {
+  let live = page(1);
+  const store = createReviewStore({ load: async () => [page(1)], retrieve: async () => live, employerName: async () => null, sidecar: () => side() });
+  await store.page(0, 5);
+  live = page(1, { status: "Verified" });
+  const fresh = createReviewStore({ load: async () => [page(1)], retrieve: async () => live, employerName: async () => null, sidecar: () => side() });
+  assert.equal(await fresh.signedUrl(ID(1), "a.jpg"), null);
 });
