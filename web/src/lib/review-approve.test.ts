@@ -493,3 +493,34 @@ test("None on a URL question records the answer None and leaves the field empty"
   assert.equal(state.edits[entry.id], undefined, "the field stays empty");
   assert.equal(state.decisions[entry.id].action, "approve");
 });
+
+test("None: pressing it answers None and empties the field; typing afterwards un-marks it; it is offered only for empty fields", async () => {
+  const { canOfferNone, pressNone, typeAfterNone } = await import("./review-approve");
+  const field = "LinkedIn";
+  const start = { values: { [field]: "https://linkedin.com/in/someone" } as Record<string, string | string[] | null>, none: [] as number[] };
+  const pressed = pressNone(start, 1, field);
+  assert.deepEqual(pressed.none, [1]);
+  assert.equal(field in pressed.values, false, "the field stays empty");
+  assert.deepEqual(pressNone(pressed, 1, field).none, [1], "pressing twice keeps it marked");
+  const typed = typeAfterNone(pressed, 1, field, "https://linkedin.com/in/real");
+  assert.deepEqual(typed.none, [], "typing un-marks None");
+  assert.equal(typed.values[field], "https://linkedin.com/in/real");
+  assert.deepEqual(typeAfterNone({ values: {}, none: [1, 2] }, 2, field, "x").none, [1], "other questions keep their None");
+  assert.equal(canOfferNone(null), true);
+  assert.equal(canOfferNone(""), true);
+  assert.equal(canOfferNone("https://example.com"), false, "None is hidden once the field has a value");
+});
+
+test("a question that asks a missing required field joins the Required group and is not counted as optional", async () => {
+  const { splitQuestions } = await import("./review-approve");
+  const attempt = approveAttempt(schema, entryOf(page({}, "1. Rating? 2. Capabilities: add Web design? 3. Where did you meet?")));
+  assert.ok(attempt.kind === "prompt");
+  if (attempt.kind === "prompt") {
+    const { required, optional } = splitQuestions(attempt.questions, attempt.missing);
+    assert.deepEqual(required.map((q) => q.text), ["Rating?"], "Rating is missing, so its question is required");
+    assert.deepEqual(optional.map((q) => q.text), ["Capabilities: add Web design?", "Where did you meet?"]);
+  }
+  // Once Rating is set it is no longer missing, so the same question is just optional.
+  const set = approveAttempt(schema, entryOf(page(full, "1. Rating?")));
+  assert.ok(set.kind === "prompt" && splitQuestions(set.questions, set.missing).required.length === 0);
+});

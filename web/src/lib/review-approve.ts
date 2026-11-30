@@ -86,6 +86,33 @@ export function questionAnswered(
   return question.fields.length > 0 && question.fields.every((field) => touched.includes(field.name) && (state.hasValue?.(field.name) ?? true));
 }
 
+/** A question that asks a missing required field is part of the Required group; the rest are optional. */
+export function splitQuestions<Q extends { fields: { name: string }[] }>(questions: Q[], missing: { name: string }[]) {
+  const names = new Set(missing.map((field) => field.name));
+  const required = questions.filter((question) => question.fields.some((field) => names.has(field.name)));
+  return { required, optional: questions.filter((question) => !required.includes(question)) };
+}
+
+/** None is offered only while a URL field is empty. */
+export const canOfferNone = (value: string | string[] | null | undefined) => isEmpty(value);
+
+export interface NoneState {
+  values: EditValues;
+  /** Question indexes answered "None". */
+  none: number[];
+}
+/** Pressing None answers the question "None" and keeps the field empty (any pending value is dropped). */
+export function pressNone(state: NoneState, index: number, field: string): NoneState {
+  const { [field]: _dropped, ...values } = state.values;
+  void _dropped;
+  return { values, none: state.none.includes(index) ? state.none : [...state.none, index] };
+}
+/** Typing into the URL input after None un-marks it: the question now has a real answer. */
+export const typeAfterNone = (state: NoneState, index: number, field: string, value: string): NoneState => ({
+  values: { ...state.values, [field]: value },
+  none: state.none.filter((item) => item !== index),
+});
+
 /** "Unvetted" is the empty state, never a choice offered in the prompt: only real answers are selectable. */
 export const gateOptions = (field: { name: string; options: string[] }) => (field.name === "Work With?" ? field.options.filter((option) => option !== "Unvetted") : field.options);
 
