@@ -4183,3 +4183,34 @@ main {
   align-items: center;
   gap: 4px;
 }
+
+/* Prompt: the body scrolls, the footer with Cancel and Approve stays pinned (phones included). */
+.gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: calc(90dvh - 72px);
+  overflow: hidden;
+}
+.gate-body {
+  display: grid;
+  gap: 14px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+  padding-bottom: 8px;
+}
+.gate-form .form-actions {
+  flex-shrink: 0;
+  margin-top: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.gate-pending.blocker {
+  color: var(--danger-text);
+}
+.note-link {
+  justify-self: start;
+  font-size: 12px;
+}

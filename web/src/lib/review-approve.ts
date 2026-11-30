@@ -73,20 +73,32 @@ export function gateKeyAction(key: string, mods: { ctrl: boolean; meta: boolean 
 }
 
 /**
- * A question counts as answered by: typed text, a Confirm tap (one-way), or, when it names fields, every one
- * of those fields having a value set from its own editor. Touching only one of two named fields is not enough.
+ * A question counts as answered by typed text or, when it names fields, every one of those fields having a
+ * value set from its own control. Touching only one of two named fields is not enough. Leaving a question
+ * untouched is fine: questions never block approval.
  */
 export function questionAnswered(
   question: Pick<PromptQuestion, "fields">,
-  state: { text?: string; confirmed?: boolean; touched?: string[]; hasValue?: (field: string) => boolean },
+  state: { text?: string; touched?: string[]; hasValue?: (field: string) => boolean },
 ): boolean {
-  if (state.text?.trim() || state.confirmed) return true;
+  if (state.text?.trim()) return true;
   const touched = state.touched ?? [];
   return question.fields.length > 0 && question.fields.every((field) => touched.includes(field.name) && (state.hasValue?.(field.name) ?? true));
 }
 
-/** Confirm is one-way: adding an index that is already there changes nothing. Undo is the way back. */
-export const confirmOnce = (done: number[], index: number) => (done.includes(index) ? done : [...done, index]);
+/** "Unvetted" is the empty state, never a choice offered in the prompt: only real answers are selectable. */
+export const gateOptions = (field: { name: string; options: string[] }) => (field.name === "Work With?" ? field.options.filter((option) => option !== "Unvetted") : field.options);
+
+/** The value to show as selected in the prompt: nothing while a field is empty or still Unvetted. */
+export const gateSelected = (name: string, value: string | string[] | null | undefined) => (isMissing(name, value) ? null : value ?? null);
+
+/** Why Approve is disabled, in words: "Pick Work With? to approve". Empty when nothing blocks. */
+export function blockerText(missing: EditField[], values: EditValues): string {
+  const names = missing.filter((field) => isMissing(field.name, values[field.name])).map((field) => field.name);
+  if (names.length === 0) return "";
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `Pick ${list} to approve`;
+}
 
 /** Every required field the prompt asked for is set (and not Unvetted). */
 export const gateComplete = (missing: EditField[], values: EditValues) => missing.every((field) => !isMissing(field.name, values[field.name]));

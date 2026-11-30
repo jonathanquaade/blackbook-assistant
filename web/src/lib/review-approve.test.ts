@@ -307,18 +307,11 @@ test("a two-field question is answered only when every field it names has a valu
   assert.equal(questionAnswered(question, { touched: ["Worked Together"], hasValue: set(["Worked Together"]) }), false, "one of two editors is not enough");
   assert.equal(questionAnswered(question, { touched: ["Worked Together", "Familiarity"], hasValue: set(["Worked Together", "Familiarity"]) }), true);
   assert.equal(questionAnswered(question, { touched: ["Worked Together", "Familiarity"], hasValue: set(["Worked Together"]) }), false, "touched but cleared is not a value");
-  assert.equal(questionAnswered(question, { confirmed: true }), true, "Confirm answers it");
   assert.equal(questionAnswered(question, { text: "  met at Int Magic " }), true, "typed text answers it");
   assert.equal(questionAnswered(question, { text: "   " }), false);
   assert.equal(questionAnswered({ fields: [] }, { touched: [] }), false, "a question with no field needs text or Confirm");
 });
 
-test("Confirm is one-way: confirming twice never un-marks the answer", async () => {
-  const { confirmOnce } = await import("./review-approve");
-  assert.deepEqual(confirmOnce([], 1), [1]);
-  assert.deepEqual(confirmOnce(confirmOnce([], 1), 1), [1]);
-  assert.deepEqual(confirmOnce([0, 1], 0), [0, 1]);
-});
 
 const strictSchema = () =>
   buildEditSchema({
@@ -460,3 +453,34 @@ test("Undo after Yes plus Approve restores the edits, answers and confirmations"
   const plain = decide(confirmField(before, id, "Size", null, "1", true), id, "approve", "");
   assert.ok(undo(plain).state.confirmed[id]);
 });
+
+test("Unvetted is never a selectable gate option and never shows as selected", async () => {
+  const { gateOptions, gateSelected } = await import("./review-approve");
+  const workWith = schema.find((f) => f.name === "Work With?")!;
+  assert.ok(workWith.options.includes("Unvetted"), "it is a real Notion option");
+  assert.deepEqual(gateOptions(workWith), ["Definitely", "Yes"], "the gate offers only real answers, strongest first");
+  assert.ok(!gateOptions(workWith).includes("Unvetted"));
+  assert.equal(gateSelected("Work With?", "Unvetted"), null, "nothing looks selected while the value is Unvetted");
+  assert.equal(gateSelected("Work With?", "Yes"), "Yes");
+  assert.equal(gateSelected("Rating", null), null);
+  assert.deepEqual(gateOptions(schema.find((f) => f.name === "Familiarity")!), schema.find((f) => f.name === "Familiarity")!.options);
+});
+
+test("Approve says exactly why it is disabled, and an open Edit never blocks", async () => {
+  const { blockerText } = await import("./review-approve");
+  const missing = approveAttemptMissing();
+  assert.equal(blockerText(missing.filter((f) => f.name === "Work With?"), {}), "Pick Work With? to approve");
+  assert.equal(blockerText(missing.filter((f) => f.name === "Work With?"), { "Work With?": "Unvetted" }), "Pick Work With? to approve", "Unvetted is still a blocker, and now says so");
+  assert.equal(blockerText(missing.filter((f) => ["Rating", "Familiarity"].includes(f.name)), {}), "Pick Rating and Familiarity to approve");
+  assert.match(blockerText(missing, {}), /^Pick .+, .+ and .+ to approve$/);
+  // All four set, while a multi-select editor is open and edited: nothing blocks.
+  const values = { Rating: "5", Familiarity: "Know them well", "Worked Together": "Once", "Work With?": "Definitely", Capabilities: ["Type design", "Web design"] };
+  assert.equal(blockerText(missing, values), "");
+  assert.ok(gateComplete(missing, values), "Approve enables once every required field is set, whatever else is being edited");
+});
+
+function approveAttemptMissing() {
+  const attempt = approveAttempt(schema, entryOf(page({ "Work With?": { type: "select", select: { name: "Unvetted" } } })));
+  assert.ok(attempt.kind === "prompt");
+  return attempt.kind === "prompt" ? attempt.missing : [];
+}
