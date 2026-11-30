@@ -15,6 +15,9 @@ Usage:
   keeper.py new NAME [JSON] [--source TEXT]   create a New entry (stub for scout/P1)
   keeper.py get PAGE_ID             entry as readable JSON
   keeper.py set PAGE_ID JSON [--source URL]   update fields, e.g. '{"Type":"Person"}'
+  keeper.py set PAGE_ID JSON [--unsure @f] [--confidence @f]
+      flag borderline fields ({"Field": "reason"}) / record confidence ({"Field": 0.85}, >=0.8)
+  keeper.py unsure [--limit N]      list entries whose provenance carries unsure fields
   keeper.py ask PAGE_ID TEXT        set Open Questions, status -> Needs Review
   keeper.py set-notes PAGE_ID TEXT --relocated-from-body
       relocate Jonathan's OWN body commentary into Notes (only sanctioned Notes write)
@@ -108,7 +111,12 @@ def entry_dict(row):
 def prov_path(page_id):
     return os.path.join(REPO, 'state', 'provenance', f'{page_id}.json')
 
-def prov_update(page_id, fields, set_by='agent', source_url=None):
+def prov_update(page_id, fields, set_by='agent', source_url=None, unsure=None, confidence=None):
+    """Write provenance for each field. The per-field record is REPLACED on every
+    write, so a plain re-set drops any earlier `unsure`/`confidence` (a re-research
+    replaces the doubt). `unsure` {field: reason} and `confidence` {field: 0..1}
+    are stored as fields[F].unsure (string) and fields[F].confidence (number)."""
+    unsure, confidence = unsure or {}, confidence or {}
     path = prov_path(page_id)
     rec = json.load(open(path)) if os.path.exists(path) else \
         {'page_id': page_id, 'migrated_at': None, 'fields': {}}
@@ -116,6 +124,8 @@ def prov_update(page_id, fields, set_by='agent', source_url=None):
         rec['fields'][name] = {'value': value, 'source_url': source_url,
                                'verified_at': datetime.now().isoformat(timespec='seconds'),
                                'set_by': set_by}
+        if name in unsure: rec['fields'][name]['unsure'] = unsure[name]
+        if name in confidence: rec['fields'][name]['confidence'] = confidence[name]
     with open(path, 'w') as f:
         json.dump(rec, f, indent=2)
 
@@ -342,8 +352,48 @@ def archive_raw(page_id, label, text):
     with open(os.path.join(d, 'clipped.md'), 'a') as f:
         f.write(f'# {label} ({datetime.now().isoformat(timespec="seconds")})\n\n{text}\n\n')
 
-def cmd_set(page_id, payload, source_url=None, from_jonathan=False):
+def _parse_flag_map(raw, label, fields, kind):
+    """Validate an --unsure / --confidence JSON map against the fields being set."""
+    if raw is None: return {}
+    try: m = json.loads(raw)
+    except ValueError as e: sys.exit(f'--{label}: malformed JSON ({e})')
+    if not isinstance(m, dict): sys.exit(f'--{label} must be a JSON object {{"Field": value}}')
+    for k, v in m.items():
+        if k not in fields:
+            sys.exit(f'--{label}: "{k}" is not one of the fields being set in this call {list(fields)}')
+        if kind == 'str':
+            if not isinstance(v, str) or not v.strip():
+                sys.exit(f'--{label}: reason for "{k}" must be a non-empty string')
+            if '\u2014' in v:
+                sys.exit(f'--{label}: no em-dashes in the reason for "{k}"')
+        else:
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1:
+                sys.exit(f'--confidence: "{k}" must be a number from 0 to 1, got {v!r}')
+            if v < 0.8:
+                sys.exit(f'--confidence: "{k}" is {v}, below the 0.8 confidence floor. '
+                         'Leave the field empty (factual) or ask, do not write it.')
+    return m
+
+def cmd_set(page_id, payload, source_url=None, from_jonathan=False, unsure=None, confidence=None):
+    """Update fields with contract guards and provenance.
+
+    --unsure @file|-      JSON {"Field": "short reason"}: flag a field you wrote but
+        are unsure about (0.8 to 0.9 confidence, or a real doubt). Stored as
+        fields[F].unsure; the web app's approve prompt asks Jonathan to confirm it.
+        Reason style: Jonathan's plain voice, state the fact and the doubt, never
+        where data is stored. Example: "Mostly web work, some brand. Web design or
+        Identity systems?". Do NOT also file it as an Open Question (duplicate).
+    --confidence @file|-  JSON {"Field": 0.85}: stored as fields[F].confidence.
+        Below 0.8 is REFUSED: the confidence floor says leave the field empty or ask.
+    Keys of both maps must be among the fields set in this call. A later plain set
+    of the same field WITHOUT --unsure clears the flag (provenance is replaced per
+    write), because a re-research replaces the doubt. Payloads via @file or stdin
+    only (argv braces/newlines trip the harness guards). Not for --from-jonathan."""
     fields = json.loads(payload)
+    unsure = _parse_flag_map(unsure, 'unsure', fields, 'str')
+    confidence = _parse_flag_map(confidence, 'confidence', fields, 'num')
+    if from_jonathan and (unsure or confidence):
+        sys.exit('--unsure/--confidence are for agent writes; Jonathan-stated values are not doubted.')
     if from_jonathan:
         # values Jonathan stated himself (clip note / chat): set_by jonathan,
         # judgment fields allowed. Notes and Verified stay forbidden.
@@ -360,7 +410,7 @@ def cmd_set(page_id, payload, source_url=None, from_jonathan=False):
             archive_raw(page_id, 'Raw Name before overwrite', live)
     api(f'pages/{page_id}', {'properties': {f: encode(f, v) for f, v in fields.items()}})
     prov_update(page_id, fields, set_by='jonathan' if from_jonathan else 'agent',
-                source_url=source_url)
+                source_url=source_url, unsure=unsure, confidence=confidence)
     roster_mirror(page_id, fields)
     print(f'set {list(fields)} on {page_id} ({"jonathan-stated" if from_jonathan else "agent"})')
 
@@ -611,6 +661,102 @@ def cmd_set_notes(page_id, text):
     prov_update(page_id, {'Notes': text}, set_by='jonathan')
     print(f'set Notes on {page_id} (jonathan, relocated from body)')
 
+def cmd_merge_options(field, mapping, dry_run=True, only=None, limit=None, delete=False):
+    """Merge duplicate select / multi-select options: rewrite every row, then delete the old options.
+
+    mapping is JSON {"old option": "canonical option", ...}. Dry run by default; pass --apply to write.
+    Lessons (Notion API, cost us data once; 2026-11-29 cleanup of Location UK/GB/United Kingdom and
+    Size 2-10 vs 2-10 with an en-dash):
+    - Renaming an option by id is SILENTLY IGNORED, so a merge is a per-row rewrite to the canonical name,
+      and only then a schema PATCH that drops the old option.
+    - Option names match CASE-INSENSITIVELY: never merge two names that differ only in case (they
+      collide and can strip tags). Refused below.
+    - Multi-select rows can hold both the old and the canonical name (UK + United Kingdom): dedupe, keep order.
+    - Rows whose field provenance is set_by jonathan are skipped and listed, never rewritten.
+    - Old options are deleted only after a fresh query shows zero rows still using them (--delete).
+    Back up first (scripts/backup_db.py) when more than 20 rows change.
+    """
+    mapping = json.loads(mapping)
+    for old, new in mapping.items():
+        if old.lower() == new.lower() and old != new:
+            sys.exit(f'REFUSED: {old!r} -> {new!r} differ only in case; Notion matches options case-insensitively.')
+    prop = schema()['properties'][field]
+    kind = prop['type']
+    if kind not in ('select', 'multi_select'): sys.exit(f'{field} is {kind}, not a select')
+    names = {o['name'] for o in prop[kind]['options']}
+    missing = [o for o in mapping if o not in names]
+    if missing: print(f'note: not in schema (already gone?): {missing}')
+
+    def values(r):
+        p = r['properties'][field]
+        if kind == 'multi_select': return [o['name'] for o in p['multi_select']]
+        return [p['select']['name']] if p['select'] else []
+
+    changed, skipped = [], []
+    for r in query_all():
+        if only and r['id'] != only: continue
+        cur = values(r)
+        if not any(c in mapping for c in cur): continue
+        new = []
+        for c in cur:
+            c2 = mapping.get(c, c)
+            if c2 not in new: new.append(c2)
+        if prov_set_by(r['id'], field) == 'jonathan':
+            skipped.append(r['id']); continue
+        changed.append((r['id'], plain(r['properties']['Name']), cur, new))
+    todo = changed[:limit] if limit else changed
+    for pid, name, cur, new in todo:
+        print(f'  {pid}  {name[:40]:40} {cur} -> {new}')
+        if not dry_run:
+            value = new if kind == 'multi_select' else new[0]
+            api(f'pages/{pid}', {'properties': {field: encode(field, value)}})
+            prov_update(pid, {field: value}, set_by='agent', source_url='keeper merge-options (duplicate option cleanup)')
+            roster_mirror(pid, {field: value})
+            time.sleep(0.35)
+    print(f'merge-options {field}: {len(todo)} of {len(changed)} rows {"would change" if dry_run else "changed"}'
+          + (f'; skipped set_by jonathan: {skipped}' if skipped else ''))
+    if delete and not dry_run:
+        global _schema
+        _schema = None
+        still = {}
+        for r in query_all():
+            for c in values(r):
+                if c in mapping: still[c] = still.get(c, 0) + 1
+        if still: sys.exit(f'NOT deleting: old options still in use {still}')
+        keep = [{'id': o['id']} for o in schema()['properties'][field][kind]['options'] if o['name'] not in mapping]
+        api(f'databases/{DB}', {'properties': {field: {kind: {'options': keep}}}})
+        print(f'deleted options from {field}: {sorted(o for o in mapping if o in names)}')
+
+def _roster_names():
+    names = {}
+    path = os.path.join(REPO, 'state', 'roster', 'designers.jsonl')
+    if os.path.exists(path):
+        for line in open(path):
+            try: r = json.loads(line)
+            except ValueError: continue
+            if r.get('notion_page_id') and r.get('Name'): names[r['notion_page_id']] = r['Name']
+    return names
+
+def cmd_unsure(limit=None):
+    """List entries with unsure fields, read from state/provenance (no Notion call).
+    One JSON line per entry: page_id, name (provenance Name, else the designer
+    roster JSONL by notion_page_id, else null) and {field: {unsure, confidence, value}}. For the orchestrator."""
+    d = os.path.join(REPO, 'state', 'provenance')
+    n = 0
+    rnames = _roster_names()
+    for fn in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if not fn.endswith('.json'): continue
+        try: rec = json.load(open(os.path.join(d, fn)))
+        except Exception: continue
+        flagged = {f: {'unsure': r['unsure'], 'confidence': r.get('confidence'), 'value': r.get('value')}
+                   for f, r in rec.get('fields', {}).items() if isinstance(r, dict) and r.get('unsure')}
+        if not flagged: continue
+        print(json.dumps({'page_id': rec.get('page_id', fn[:-5]),
+                          'name': (rec['fields'].get('Name') or {}).get('value') or rnames.get(rec.get('page_id', fn[:-5])),
+                          'unsure': flagged}, ensure_ascii=False))
+        n += 1
+        if limit and n >= limit: break
+
 def cmd_log(text):
     with open(os.path.join(REPO, 'state', 'browser-log.md'), 'a') as f:
         f.write(f'- {datetime.now().isoformat(timespec="seconds")} — {text}\n')
@@ -652,7 +798,15 @@ if __name__ == '__main__':
     elif cmd == 'get': cmd_get(a[1])
     elif cmd == 'set':
         src = a[a.index('--source') + 1] if '--source' in a else None
-        cmd_set(a[1], a[2], src, from_jonathan='--from-jonathan' in a)
+        def flagval(fl):
+            if fl not in a: return None
+            i = a.index(fl)
+            if i + 1 >= len(a) or a[i + 1].startswith('--'): sys.exit(f'{fl} needs @file or - (JSON map)')
+            return a[i + 1]
+        uns, conf = flagval('--unsure'), flagval('--confidence')
+        cmd_set(a[1], a[2], src, from_jonathan='--from-jonathan' in a, unsure=uns, confidence=conf)
+    elif cmd == 'unsure':
+        cmd_unsure(int(a[a.index('--limit') + 1]) if '--limit' in a else None)
     elif cmd == 'ask': cmd_ask(a[1], a[2], keep_status='--keep-status' in a)
     elif cmd == 'set-notes':
         if '--relocated-from-body' not in a:
@@ -662,5 +816,9 @@ if __name__ == '__main__':
     elif cmd == 'status': cmd_status(a[1], a[2])
     elif cmd == 'upload': cmd_upload(a[1], a[2])
     elif cmd == 'body-reset': cmd_body_reset(a[1])
+    elif cmd == 'merge-options':
+        only = a[a.index('--only') + 1] if '--only' in a else None
+        lim = int(a[a.index('--limit') + 1]) if '--limit' in a else None
+        cmd_merge_options(a[1], a[2], dry_run='--apply' not in a, only=only, limit=lim, delete='--delete' in a)
     elif cmd == 'log': cmd_log(' '.join(a[1:]))
     else: sys.exit(__doc__)

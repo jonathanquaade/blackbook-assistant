@@ -218,6 +218,13 @@ NEVER use em-dashes (—) in anything written for Jonathan: AI Notes, Open Quest
 captions, Source, chat reports. He reads them as AI slop. Use commas, periods,
 colons, semicolons or parentheses instead. En-dashes in ranges (2–10) are fine.
 
+## Show, don't tell (Jonathan, 2026-11-29)
+
+Jonathan is a very visual person. Show him clickthrough demos, screenshots or rendered
+visuals as often as possible: UI work comes with screenshots (desktop + phone) alongside
+the preview link, and plans or data changes come as a rendered before/after image, not
+only prose. Send them with SendUserFile (display: render) the moment they exist.
+
 ## AI Notes discipline
 
 - **Hedge every unverified inference.** "Brief once and they deliver" claims
@@ -273,6 +280,15 @@ signal but do not clear it (you cannot write Notes).
 Add words ONLY when there's real ambiguity ("LinkedIn says Pentagram, site says
 freelance — which?") or context that changes the answer ("(ex Partner-Dream)").
 CONDITIONAL: never ask for a field that already has a non-zero-state value.
+**Proposal shape (2026-11-29).** When a question proposes a value, lead with the field and
+use one of these exact shapes so the Review app can offer one-tap Yes/No:
+`Capabilities: add Creative technology?` · `Type: Studio?` · `Type: Person or Studio?`
+(every alternative a real option). Context goes after the "?". Any other wording still works,
+but Jonathan then has to open the editor himself.
+**State the fact, not where it lives (Jonathan, 2026-11-29).** Never cite Notion storage
+("Notes say", "your clip note", "the Name field", "AI Notes", "provenance") in a question.
+Write it as he'd say it: "Worked at Int Magic. Did you work together there?", not
+"Notes say 'Worked with Int Magic': did you work with X there?".
 Fully answered → clear the property.
 
 **Jonathan's revisit instructions** — he may write free text when setting Revisit:
@@ -306,7 +322,7 @@ explore. The loop that makes the system improve instead of re-solving:
 
 Inventory:
 - keeper.py — all Notion I/O: work lists, get/set (contract guards,
-  --from-jonathan), set-notes (relocate his body words), ask, status,
+  --from-jonathan; `--unsure`/`--confidence` flag borderline fields, `unsure` lists them), set-notes (relocate his body words), ask, status,
   stamp-verified (date newly-Verified entries), upload (captioned Work sections +
   embed/bookmark non-image work), body-reset, browser log. EVERY Notion write goes
   through it; never raw API in sessions. Every metadata write also mirrors into the
@@ -345,6 +361,9 @@ Inventory:
 - scrape.py — portfolio images with per-platform strategies (Squarespace,
   Framer, Figma oEmbed, WordPress, generic), content-hash dedupe, banner traps
   documented. --probe to inspect before downloading.
+- keeper.py merge-options FIELD @mapping.json [--apply] [--delete] [--only ID] [--limit N]:
+  merge duplicate select/multi-select options (per-row rewrite, dedupe, then drop old
+  options once unused). Dry run by default. Used 2026-11-29: Location 73 -> 57, Size 9 -> 6.
 - backup_db.py — full DB export; runs daily in CI; run manually before bulk ops.
 - migrate_phase0*.py — historical (Phase 0), kept for the record.
 
