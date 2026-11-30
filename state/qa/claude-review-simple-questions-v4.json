@@ -1,0 +1,15 @@
+{
+  "branch": "claude/review-simple-questions",
+  "commit": "9726746",
+  "base": "01a516e",
+  "date": "2026-11-30",
+  "verdict": "pass",
+  "checks": {"test": "126/126 pass", "lint": "pass", "typecheck": "pass", "build": "pass", "notion_writes": "none (zero non-GET requests at 390x844)", "scope": "web/src/components/live-review.tsx only, 18 insertions / 5 deletions, no em-dashes"},
+  "browser_390x844": {
+    "setup": "fake-Notion harness, next start, routed /api/review. Screenshots in scratchpad/qa-shots-13/",
+    "missing_flagged_field": "Work With? flagged unsure while Unvetted (old qa-shots-12/17): shows 'Work With?: empty', no Looks right, no Unvetted pill (pills Definitely/Yes/In a pinch/No only). Picking Yes turns it into 'Yes' with Looks right and Edit. Empty Rating flagged unsure: 'Rating: empty', pills, no Looks right; flagged Work With? = Yes keeps Looks right + Edit. Filled flagged Rating=4 unchanged (Looks right, Edit).",
+    "back_link": "Yes/No proposal: Edit shows chips plus Back; Back restores Yes/No/Edit; No then records (footer drops '1 question unanswered'), Approve stays disabled, zero non-GET requests. A-or-B (Type Person/Studio): Edit shows full options plus Back; Back restores Person/Studio/Edit.",
+    "approve_gating": "unchanged: A0 disabled footer lists all four; after Work With? Yes footer lists Rating, Familiarity, Worked Together; B after No still disabled with accurate footer."
+  },
+  "findings": []
+}
