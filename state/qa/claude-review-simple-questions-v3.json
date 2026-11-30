@@ -1,0 +1,19 @@
+{
+  "branch": "claude/review-simple-questions",
+  "commit": "e97baf7",
+  "base": "a373336",
+  "date": "2026-11-30",
+  "verdict": "pass",
+  "checks": {"test": "126/126 pass", "lint": "pass", "typecheck": "pass", "build": "pass", "smoke": "pass", "notion_writes": "none (zero non-GET requests across all browser runs at 390x844)", "em_dashes_in_diff": 0},
+  "browser_390x844": {
+    "setup": "fake-Notion harness, next start, routed /api/review; entries with Work With?=Unvetted, Rating empty, questions: 'Capabilities: add Creative technology?', 'LinkedIn?', text-only question. Screenshots in scratchpad/qa-shots-12/",
+    "one_control_per_question": "Capabilities Q: Yes/No/Edit + Add note link, 0 inputs. LinkedIn Q: 1 input (Add note collapsed, 1 button). Text-only Q: exactly 1 input, no buttons. 0 Confirm buttons, 0 selects, 0 'Unvetted' buttons in required pills.",
+    "enable_paths": "pills only: Rating, Familiarity, Worked Together, Work With? each removes its name from footer, Approve enables on last (footer 'Pick Work With? to approve' when only that remains). Edit+chips+pills: enabled. Edit open alone does not gate Approve (A5 enabled with editor open). Typing text-only answer: enabled once pills set. Question-inline controls (Rating?/Work With?/Familiarity: X? questions): enable correctly, footer accurate at each step. Prefilled Familiarity+Worked Together: not asked, footer lists only Rating and Work With?. Side-panel edit (Rating, Familiarity, Worked Together, Work With?) before opening: prompt shows only questions, Approve enabled. Entry with only Work With? Unvetted: single Work With? pills, picking No enables. Fully prefilled entry with a LinkedIn question: Approve enabled, '1 question unanswered'.",
+    "stay_blocked_paths": "typing only, partial pills, rating only, edit+chip only, reopen after Cancel (state reset, footer lists all four again), reopen after Approve+Undo: all disabled with accurate blocker text.",
+    "stale_state_probe": "No state found where all four required fields show a selected value and Approve is disabled. Reopen after Cancel and after Undo start clean and consistent with what is shown."
+  },
+  "findings": [
+    {"severity": "nit", "file": "web/src/components/live-review.tsx:~846-853 (Check these section, currentChips/valueText)", "issue": "When Work With? is Unvetted AND the agent flagged it unsure, the 'Check these' block shows 'Work With?: Unvetted' with a Looks right button and an 'Unvetted' tag (screenshot 17-C0-unsure-workwith.png). Approve is correctly blocked and the footer names Work With?, but the field reads as a value. Unvetted is meant never to show as selected in the gate. Only reachable if the scout flags Work With? unsure while it is Unvetted (Work With? is a judgment field the agent should not flag).", "fix": "In the unsure block use gateSelected/isMissing so an Unvetted or empty Work With? renders the pills editor (gateEditor) instead of current chips, and hide Looks right."},
+    {"severity": "nit", "file": "web/src/components/live-review.tsx:1 (gate Edit on yes/no after Edit)", "issue": "Once Edit is opened on a proposal question the Yes/No group is replaced by the full editor, so No is no longer reachable without reopening the gate. Harmless to Approve.", "fix": "none required"}
+  ]
+}

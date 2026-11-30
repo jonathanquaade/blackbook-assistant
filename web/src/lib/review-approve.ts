@@ -73,20 +73,59 @@ export function gateKeyAction(key: string, mods: { ctrl: boolean; meta: boolean 
 }
 
 /**
- * A question counts as answered by: typed text, a Confirm tap (one-way), or, when it names fields, every one
- * of those fields having a value set from its own editor. Touching only one of two named fields is not enough.
+ * A question counts as answered by typed text or, when it names fields, every one of those fields having a
+ * value set from its own control. Touching only one of two named fields is not enough. Leaving a question
+ * untouched is fine: questions never block approval.
  */
 export function questionAnswered(
   question: Pick<PromptQuestion, "fields">,
-  state: { text?: string; confirmed?: boolean; touched?: string[]; hasValue?: (field: string) => boolean },
+  state: { text?: string; touched?: string[]; hasValue?: (field: string) => boolean },
 ): boolean {
-  if (state.text?.trim() || state.confirmed) return true;
+  if (state.text?.trim()) return true;
   const touched = state.touched ?? [];
   return question.fields.length > 0 && question.fields.every((field) => touched.includes(field.name) && (state.hasValue?.(field.name) ?? true));
 }
 
-/** Confirm is one-way: adding an index that is already there changes nothing. Undo is the way back. */
-export const confirmOnce = (done: number[], index: number) => (done.includes(index) ? done : [...done, index]);
+/** A question that asks a missing required field is part of the Required group; the rest are optional. */
+export function splitQuestions<Q extends { fields: { name: string }[] }>(questions: Q[], missing: { name: string }[]) {
+  const names = new Set(missing.map((field) => field.name));
+  const required = questions.filter((question) => question.fields.some((field) => names.has(field.name)));
+  return { required, optional: questions.filter((question) => !required.includes(question)) };
+}
+
+/** None is offered only while a URL field is empty. */
+export const canOfferNone = (value: string | string[] | null | undefined) => isEmpty(value);
+
+export interface NoneState {
+  values: EditValues;
+  /** Question indexes answered "None". */
+  none: number[];
+}
+/** Pressing None answers the question "None" and keeps the field empty (any pending value is dropped). */
+export function pressNone(state: NoneState, index: number, field: string): NoneState {
+  const { [field]: _dropped, ...values } = state.values;
+  void _dropped;
+  return { values, none: state.none.includes(index) ? state.none : [...state.none, index] };
+}
+/** Typing into the URL input after None un-marks it: the question now has a real answer. */
+export const typeAfterNone = (state: NoneState, index: number, field: string, value: string): NoneState => ({
+  values: { ...state.values, [field]: value },
+  none: state.none.filter((item) => item !== index),
+});
+
+/** "Unvetted" is the empty state, never a choice offered in the prompt: only real answers are selectable. */
+export const gateOptions = (field: { name: string; options: string[] }) => (field.name === "Work With?" ? field.options.filter((option) => option !== "Unvetted") : field.options);
+
+/** The value to show as selected in the prompt: nothing while a field is empty or still Unvetted. */
+export const gateSelected = (name: string, value: string | string[] | null | undefined) => (isMissing(name, value) ? null : value ?? null);
+
+/** Why Approve is disabled, in words: "Pick Work With? to approve". Empty when nothing blocks. */
+export function blockerText(missing: EditField[], values: EditValues): string {
+  const names = missing.filter((field) => isMissing(field.name, values[field.name])).map((field) => field.name);
+  if (names.length === 0) return "";
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `Pick ${list} to approve`;
+}
 
 /** Every required field the prompt asked for is set (and not Unvetted). */
 export const gateComplete = (missing: EditField[], values: EditValues) => missing.every((field) => !isMissing(field.name, values[field.name]));
@@ -129,7 +168,7 @@ const FIELD_HINTS: [string, RegExp][] = [
   ["Worked Together", /\bworked together\b/i],
   ["Work With?", /\bwork with\b/i],
   ["Capabilities", /\bcapabilit(y|ies)\b/i],
-  ["Type", /\btype\s*\?/i],
+  ["Type", /\btype\b\s*[:?]/i],
   ["Country", /\b(country|location)\b/i],
   ["Location", /\b(country|location)\b/i],
   ["Size", /\bsize\b/i],
@@ -159,9 +198,11 @@ export interface PromptResult {
   know: string;
 }
 export function approvePrompt(state: QueueState, entryId: string, result: PromptResult): QueueState {
+  const snapshot = { edits: state.edits[entryId], answers: state.answers[entryId], confirmed: state.confirmed[entryId], know: state.know[entryId] };
   let next = saveEdits(state, entryId, result.payload);
   for (const item of result.answers) next = answerQuestion(next, entryId, item.index, item.question, item.answer, item.fieldSet);
   for (const item of result.confirmations) next = confirmField(next, entryId, item.field, item.reason, item.value, item.looksRight);
   if (result.know.trim()) next = setKnow(next, entryId, result.know);
-  return decide(next, entryId, "approve", "");
+  const decided = decide(next, entryId, "approve", "");
+  return { ...decided, decisions: { ...decided.decisions, [entryId]: { ...decided.decisions[entryId], snapshot } } };
 }

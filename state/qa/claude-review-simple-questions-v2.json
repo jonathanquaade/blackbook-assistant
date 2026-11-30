@@ -1,0 +1,21 @@
+{
+  "branch": "claude/review-simple-questions",
+  "commit": "1c30132",
+  "base": "9c8f3f9",
+  "date": "2026-11-30",
+  "verdict": "pass",
+  "checks": {"test": "125/125 pass", "lint": "pass", "typecheck": "pass", "build": "pass", "smoke": "pass", "notion_writes": "none (no non-GET requests at 1440x900)", "em_dashes_in_diff": 0},
+  "prior_findings": {
+    "1_short_codes_be_us": "fixed: 'Location: add be?', 'add us?', 'us or UK?' and the verbatim 'UK, or should this be Sweden?' line give no proposal; only 'add BE?' (exact case) does",
+    "2_negation": "fixed: don't/do not/never/not/no add X all give no proposal",
+    "3_incidental_options": "fixed: 'from China to US', 'originally from China...', 'Country was UK + Germany...', 'still at WeTransfer, or freelance?' give no proposal; Yes/No only for strict shapes",
+    "4_undo": "fixed in browser at 1440x900: Yes, Approve, Undo leaves edits/answers/confirmed/know empty in localStorage, also after reload; reopened gate shows Yes unpressed",
+    "5_field_leading": "fixed: detection only against the leading 'Field:' clause",
+    "6_tests": "fixed: real-data fixture plus tests for strict shapes, short codes, real misleading lines, unsure pills, undo-after-Yes"
+  },
+  "backup_run": "940 lines (918 real + 22 adversarial extras) from backups/latest-raw.json; 21 real proposals, all 'Capabilities: add X?' single-value adds (Film & video production x3, Creative technology x2, Art practice x6, Web design x4, Insights & research, Graphic design x2, Identity systems x3); each reads as a genuine add. No Type/Location/choice false positives.",
+  "findings": [
+    {"severity": "nit", "file": "web/src/lib/review-proposal.ts:62", "issue": "'add X?' still offers Yes when X is already in the entry's value. Harmless (applyProposal de-duplicates) but pointless.", "fix": "Optionally suppress the proposal when the value is already set."},
+    {"severity": "nit", "file": "web/src/lib/review-proposal.ts:66", "issue": "'Location: UK?' (single-select-style on a multi) and 'add X and Y?' give no proposal; they fall back to compact controls, which is the intended safe behaviour.", "fix": "none"}
+  ]
+}

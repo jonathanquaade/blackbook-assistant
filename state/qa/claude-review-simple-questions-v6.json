@@ -1,0 +1,9 @@
+{"branch":"claude/review-simple-questions","commit":"9575487","base":"2437e3b","date":"2026-11-30","verdict":"pass",
+"checks":{"test":"129/129 pass","lint":"pass","typecheck":"pass","build":"pass","revert_check":"restoring the old review-approve.ts fails exactly the 2 new tests (127 pass, 2 fail)","notion_writes":"none (zero non-GET requests at 390x844)","em_dashes":"none added"},
+"browser_390x844":{"setup":"fake-Notion harness, routed /api/review, screenshots in scratchpad/qa-shots-15/",
+"rating_question":"Entry with Rating missing and 'Rating?' question: Rating? shows under Required beneath the Rating control; Open questions (optional) holds only 'Where did you meet?'; footer 'Pick Rating to approve · 1 optional question unanswered' (Rating question excluded); Approve disabled; setting Rating clears the blocker, Approve enabled, footer '1 optional question unanswered'.",
+"none_hidden":"Entry with LinkedIn already set and LinkedIn? + Website? questions: one None button only (Website); none on LinkedIn.",
+"v5_unchanged":"Entry missing all four judgment fields: Approve disabled, blocker 'Pick Rating, Familiarity, Worked Together and Work With? to approve'; Familiarity? sits under its field in Required."},
+"findings":[
+{"severity":"nit","where":"web/src/components/live-review.tsx (gate-body)","issue":"Open questions section renders above Required, so a required item sits below the optional list. Cosmetic only.","fix":"Optional: render Required first."},
+{"severity":"nit","where":"web/src/lib/review-approve.test.ts","issue":"Tests cover the lib reducers and split; the JSX wiring (None visibility, Required hint) is covered only by browser QA.","fix":"Accept."}]}

@@ -4155,3 +4155,92 @@ main {
   left: 0;
   color: var(--muted);
 }
+
+/* Yes / No / Edit and alternative pills */
+.gate-yn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gate-yn button {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.gate-yn button.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.gate-yn button:hover:not(.on) {
+  background: var(--soft);
+}
+.gate-current-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Prompt: the body scrolls, the footer with Cancel and Approve stays pinned (phones included). */
+.gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: calc(90dvh - 72px);
+  overflow: hidden;
+}
+.gate-body {
+  display: grid;
+  gap: 14px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+  padding-bottom: 8px;
+}
+.gate-form .form-actions {
+  flex-shrink: 0;
+  margin-top: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.gate-pending.blocker {
+  color: var(--danger-text);
+}
+.note-link {
+  justify-self: start;
+  font-size: 12px;
+}
+
+.gate-section h3 .optional,
+.gate-label .optional {
+  font-weight: 400;
+  color: var(--muted);
+}
+.gate-url-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gate-url-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.gate-url-row input {
+  width: 100%;
+}
+.none-pill {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.none-pill.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
