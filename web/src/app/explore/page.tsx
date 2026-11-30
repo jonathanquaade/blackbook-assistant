@@ -15,7 +15,7 @@ export default async function ExplorePage() {
   if (!summary) return (
     <section className="page-content" aria-live="polite">
       <h1>Explore</h1>
-      <p>Your Notion catalog isn’t indexed yet. On Vercel the index is built at deploy time; check the deployment build log. Self-hosted, reload after the first sync completes.</p>
+      <p>Not indexed yet. Check the deployment build log.</p>
     </section>
   );
   return <LiveExplore builtAt={summary.builtAt} entries={summary.entries} />;

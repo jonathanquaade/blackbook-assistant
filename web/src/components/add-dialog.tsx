@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { ArrowUpRight, Check, Link2, Sparkles } from "lucide-react";
+import { ArrowUpRight, Check, Link2 } from "lucide-react";
 import { profiles } from "@/lib/fixtures";
 import { validateAddition } from "@/lib/workspace";
 import { Modal } from "./modal";
@@ -54,26 +54,18 @@ export function AddDialog({
     <Modal
       open={open}
       onOpenChange={changeOpen}
-      title={submitted ? "A good find." : "Add someone to the Blackbook"}
-      description="Demo submission · saved only on this browser"
+      title={submitted ? "Added" : "Add for review"}
     >
       {submitted ? (
         <div className="submission-success">
           <span className="success-orb">
             <Check size={27} />
           </span>
-          <h3>Saved for a closer look.</h3>
           <p>
-            <strong>{input}</strong> is in your demo submission list under
-            Review.
-          </p>
-          <p className="muted">
-            In the connected product, Scout, Scraper, and an independent
-            Reviewer would prepare this entry. No bots or Notion writes run in
-            this preview.
+            <strong>{input}</strong> is under Review.
           </p>
           <button className="button primary" onClick={() => changeOpen(false)}>
-            Back to the workspace <ArrowUpRight size={15} />
+            Done <ArrowUpRight size={15} />
           </button>
         </div>
       ) : (
@@ -88,7 +80,7 @@ export function AddDialog({
                 setInput(event.target.value);
                 setError("");
               }}
-              placeholder="A name worth remembering, or https://…"
+              placeholder="Name or URL"
               maxLength={500}
               required
               autoComplete="off"
@@ -96,7 +88,7 @@ export function AddDialog({
           </div>
           {duplicates.length > 0 && (
             <div className="duplicate-box">
-              <strong>Already in this demo workspace</strong>
+              <strong>Already in Blackbook</strong>
               {duplicates.map((profile) => (
                 <span key={profile.id}>
                   {profile.name} <small>{profile.role}</small>
@@ -105,23 +97,16 @@ export function AddDialog({
             </div>
           )}
           <label htmlFor="candidate-note">
-            What caught your eye? <span>Optional</span>
+            Note <span>Optional</span>
           </label>
           <textarea
             id="candidate-note"
             value={note}
             onChange={(event) => setNote(event.target.value)}
-            placeholder="A project, a recommendation, or something to check…"
+            placeholder="Note"
             maxLength={2000}
             rows={3}
           />
-          <div className="quiet-callout">
-            <Sparkles size={16} />
-            <p>
-              You bring the eye. The connected pipeline will do the research.
-              New submissions never enter Explore before your approval.
-            </p>
-          </div>
           {error && (
             <p className="form-error" role="alert">
               {error}

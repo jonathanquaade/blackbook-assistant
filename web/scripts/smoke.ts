@@ -49,6 +49,8 @@ function checkTraces() {
   const traced = (file: string): string[] => JSON.parse(fs.readFileSync(path.join(".next/server/app", file), "utf8")).files;
   const explore = traced("explore/page.js.nft.json");
   check(!explore.some((f) => /@huggingface\/transformers|onnxruntime/.test(f)), "/explore trace does not pull the ONNX runtime");
+  for (const route of ["review/page.js.nft.json", "api/review/route.js.nft.json", "api/review-media/route.js.nft.json"])
+    check(!traced(route).some((f) => /@huggingface\/transformers|onnxruntime/.test(f)), `${route.replace(".js.nft.json", "")} trace does not pull the ONNX runtime`);
   const search = traced("api/search/route.js.nft.json");
   for (const needle of [
     "onnxruntime-node/dist/index.js",
@@ -139,6 +141,24 @@ async function main() {
     const html = await explore.text();
     check(explore.status === 200, `/explore with credentials returns 200 (${explore.status})`);
     check(!html.includes("This page couldn"), "/explore does not render the error page");
+
+    const reviewUnauth = await fetch(`${base}/review`, { redirect: "manual" });
+    check(reviewUnauth.status === 401, `/review without credentials is refused (${reviewUnauth.status})`);
+    const review = await fetch(`${base}/review`, { headers: { authorization: auth }, redirect: "manual" });
+    const reviewHtml = await review.text();
+    check(review.status === 200, `/review with credentials returns 200 (${review.status})`);
+    check(!reviewHtml.includes("This page couldn"), "/review does not render the error page");
+    const shortlistUnauth = await fetch(`${base}/shortlist`, { redirect: "manual" });
+    check(shortlistUnauth.status === 401, `/shortlist without credentials is refused (${shortlistUnauth.status})`);
+    check(Boolean(shortlistUnauth.headers.get("www-authenticate")), "/shortlist asks for Basic auth (WWW-Authenticate)");
+    const shortlist = await fetch(`${base}/shortlist`, { headers: { authorization: auth }, redirect: "manual" });
+    check(shortlist.status === 200, `/shortlist with credentials returns 200 (${shortlist.status})`);
+    for (const api of ["/api/review", "/api/review/schema", "/api/review-media?page=00000000-0000-0000-0000-000000000001&file=a.jpg"]) {
+      const denied = await fetch(`${base}${api}`, { redirect: "manual" });
+      check(denied.status === 401, `${api.split("?")[0]} without credentials is refused (${denied.status})`);
+      const open = await fetch(`${base}${api}`, { headers: { authorization: auth }, redirect: "manual" });
+      check(open.status === 503, `${api.split("?")[0]} with credentials and Notion unreachable fails closed with 503 (${open.status})`);
+    }
 
     const search = await fetch(`${base}/api/search`, {
       method: "POST",

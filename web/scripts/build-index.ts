@@ -7,9 +7,11 @@
  * embedding is not a failure: buildBundle falls back to a keyword-only index.
  * Runs on Vercel (VERCEL=1) or when BLACKBOOK_BUILD_INDEX=1; `--from-backup` reads ../backups.
  */
+import fs from "node:fs";
 import path from "node:path";
 import { ownerPassword } from "../src/lib/live/auth";
 import { bundleDir } from "../src/lib/live/paths";
+import { readSidecarChecked } from "../src/lib/live/sidecar-check";
 
 async function main() {
   const fromBackup = process.argv.includes("--from-backup");
@@ -17,6 +19,12 @@ async function main() {
   const { liveSetting } = await import("../src/lib/live/config");
   if (!ownerPassword()) return console.log("Index build skipped: live mode disabled (BLACKBOOK_OWNER_PASSWORD missing or under 12 characters).");
   if (!fromBackup && !liveSetting("NOTION_API_KEY")) return console.log("Index build skipped: NOTION_API_KEY is not set. Live mode will report no index.");
+  const { sidecarFile } = await import("../src/lib/live/review-sidecar");
+  const { buildSidecar } = await import("../src/lib/live/review-sidecar-build");
+  const sidecar = readSidecarChecked(buildSidecar);
+  fs.mkdirSync(path.dirname(sidecarFile()), { recursive: true });
+  fs.writeFileSync(sidecarFile(), JSON.stringify(sidecar));
+  console.log(`Review sidecar built: ${Object.keys(sidecar).length} entries.`);
   process.env.BLACKBOOK_MODEL_DIR ??= path.join(bundleDir(), "models");
   const { buildBundle } = await import("../src/lib/live/build-bundle");
   const { index, fetched, eligible } = await buildBundle(fromBackup);

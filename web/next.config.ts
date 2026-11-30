@@ -21,6 +21,9 @@ const config: NextConfig = {
     ],
     "/api/media": ["./.blackbook-index/index.json"],
     "/explore": ["./.blackbook-index/index.json"],
+    // Shadow Review reads only the small sidecar (captions and reviewer verdict words), never the index.
+    "/review": ["./.blackbook-index/review-sidecar.json"],
+    "/api/review": ["./.blackbook-index/review-sidecar.json"],
   },
   // Keep the function under Vercel's size limit: other platforms' ONNX binaries, the browser runtime.
   outputFileTracingExcludes: {

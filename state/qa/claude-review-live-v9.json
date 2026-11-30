@@ -1,0 +1,14 @@
+{"branch":"claude/review-live","range":"f8c5cec..499c33a","date":"2026-11-29","verdict":"pass",
+"checks":{"test":"115/115 pass","lint":"pass","typecheck":"pass","build":"pass","smoke":"pass"},
+"v8_finding_1":"resolved. Reproduced at 1440x900 and 390x844 on an entry with required fields set and 3 questions + 1 to check: typed in Answer to question 1 and pressed Enter: dialog stayed open, answer kept, pending 3 -> 2 questions, nothing approved. Enter on focused Rating pill: no approval. Ctrl+Enter with required set: approved. Ctrl+Enter with required missing: dialog stays open, no approval. Clicking Approve (type=button) approves. 0 non-GET requests.",
+"v8_finding_2":"resolved: slimUnsure whitelists EDITABLE; unit test drops Notes, Email, Day Rate, Images, Entry Status. Single call path (review-sidecar-build.ts:38, review-sidecar.ts:87).",
+"v8_finding_3":"resolved in browser: empty-value unsure field (Type) shows no Looks right button (0 buttons). Not browser-checked with a non-empty value; read from code (valueText gate).",
+"v8_finding_4":"resolved: questionDone/unsureDone no longer derive from gateValues; only Confirm, typed text, or touching the question's own editor (onTouch).",
+"findings":[
+{"severity":"nit","file":"web/src/components/live-review.tsx:689-692","issue":"A two-field question (Worked Together / Familiarity) is counted answered after touching only one of its two editors (reproduced: clicked Familiarity pill, question showed Confirmed with Worked Together still empty).","fix":"Mark done only when every field of the question has been touched or Confirm is clicked."},
+{"severity":"nit","file":"web/src/components/live-review.tsx:Confirm button","issue":"Confirm toggles: clicking it on a question already auto-marked by a pill un-marks it (pending went 2 -> 3). Surprising but recoverable.","fix":"Make Confirm one-way, or label the toggled state clearly."},
+{"severity":"nit","file":"web/src/lib/review-approve.test.ts","issue":"Tests cover gateKeyAction as a pure function; the form onKeyDown wiring and the Enter-in-input preventDefault are proven only by the browser run, not a test."}],
+"hard_rules":{"no_notion_write":"pass: 0 non-GET requests (excluding /api/search) in both viewports","em_dashes":"pass: none in added lines (checkmark glyph only)","private_fields":"pass: Notes/Email/Day Rate unsure flags cannot reach the sidecar","explore":"untouched","spec_gate":"shadow mode"},
+"requirements":{"numbered_prompt":"pass: questions numbered 1-3 in an ordered list","inline_links":"pass: Confirm sits on the answer row, Looks right on the label row (screenshots)"},
+"browser":"Fake-Notion route mocks against next start (port 3470), 1440x900 and 390x844.",
+"screenshots":"/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-shots-9/"}

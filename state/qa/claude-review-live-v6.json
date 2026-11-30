@@ -1,0 +1,9 @@
+{"branch":"claude/review-live","range":"5822657..dcb9275","date":"2026-11-29","verdict":"pass",
+"checks":{"test":"103/103 pass","lint":"pass","typecheck":"pass","build":"pass","smoke":"pass (review/schema 401/503 fail closed, search 503 not 500)"},
+"prior_findings":{"v5_1_fail_open":"resolved","v5_2_type_default":"resolved"},
+"findings":[
+{"severity":"nit","file":"web/src/components/live-review.tsx:270","issue":"choose() returns silently when the gate is closed, so the A key gives no feedback while loading (the button title says 'Waiting for fields'). Error state shows the message. Acceptable."},
+{"severity":"nit","file":"web/src/lib/review-approve.test.ts","issue":"Fail-closed test covers canApprove only; the component wiring is verified by browser run, not a test."}],
+"hard_rules":{"no_notion_write":"pass: 0 non-GET requests across all runs","private_fields":"pass: no new routes/fields","em_dashes":"pass: 0 in added lines","explore":"pass: projectPage still defaults Person/Unknown (new test live.test.ts), eligibility/search tests and smoke unchanged","spec_gate":"shadow mode"},
+"browser_1440x900":"Schema 500: Approve disabled, click and A key do nothing, nothing in localStorage, message 'Couldn't load fields. Retry'. Retry recovers, Approve enabled, A opens prompt. Schema delayed 4s: Approve disabled and A blocked during load, works after. Empty Type shows dash and is listed under 'Also empty (optional)' with Website, LinkedIn. Open questions render as decimal list (1. Rating? 2. Familiarity?).",
+"screenshots":"/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-shots-6/"}

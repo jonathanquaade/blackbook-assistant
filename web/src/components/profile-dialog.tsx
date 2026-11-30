@@ -22,7 +22,6 @@ export function ProfileDialog({
         if (!open) onClose();
       }}
       title={profile?.name ?? "Profile"}
-      description="Fictional profile · original sample projects · sandbox only"
       wide
     >
       {profile && (
@@ -55,9 +54,7 @@ export function ProfileDialog({
               }
             >
               {profile.status}
-              {profile.status === "Needs Review"
-                ? " · not verified"
-                : " sample"}
+              {profile.status === "Needs Review" ? " · not verified" : ""}
             </span>
             {profile.capabilities.map((tag) => (
               <span className="tag" key={tag}>
@@ -72,21 +69,16 @@ export function ProfileDialog({
               {profile.workWith ?? "not recorded"}; Worked Together{" "}
               {profile.workedTogether ?? "not recorded"}.
             </p>
-            <h3>What the work shows</h3>
             {profile.evidence.map((item) => (
               <p key={item}>
                 <Check size={14} />
                 {item}
               </p>
             ))}
-            <small>
-              Evidence refers to demo projects, not a researched person.
-              Availability is not known.
-            </small>
           </section>
           <div className="section-heading">
             <h3>Selected work</h3>
-            <span>{profile.projects.length} sample images</span>
+            <span>{profile.projects.length} projects</span>
           </div>
           <div className="profile-projects">
             {profile.projects.map((project, index) => (
@@ -100,10 +92,6 @@ export function ProfileDialog({
               </figure>
             ))}
           </div>
-          <p className="fine-print">
-            No real portfolio links or Notion data are connected in this
-            preview. Verification dates are intentionally absent.
-          </p>
         </div>
       )}
     </Modal>
