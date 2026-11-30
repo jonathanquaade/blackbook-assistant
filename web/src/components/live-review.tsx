@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
 import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
-import { approveAttempt, approvePrompt, canApprove, blockerText, gateComplete, gateKeyAction, gateOptions, gateSelected, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
+import { approveAttempt, approvePrompt, canApprove, blockerText, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
 import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, type QueueState } from "@/lib/review-queue";
@@ -525,7 +525,18 @@ function LiveEntry({
         </div>
       );
     if (view.mode === "current") return currentChips(f, edit);
-    return gateEditor(f, touch);
+    const editor = gateEditor(f, touch);
+    // Once Edit is open on a proposal, Back returns to Yes/No (or the alternatives) so No stays reachable.
+    if (view.mode === "editor" && proposal)
+      return (
+        <div className="gate-inline">
+          {editor}
+          <button type="button" className="text-button note-link" onClick={() => setFEdit((list) => list.filter((item) => item !== key))}>
+            Back
+          </button>
+        </div>
+      );
+    return editor;
   };
   const blocker = gate ? blockerText(gate.missing, gateValues) : "";
   const gateReady = gate ? gateComplete(gate.missing, gateValues) : false;
@@ -533,6 +544,8 @@ function LiveEntry({
     const value = gateValues[f.name] ?? entryValue(entry, f.name);
     return Array.isArray(value) ? value.join(", ") : (value ?? "");
   };
+  /** A flagged field with no real value (empty, or Unvetted) must never look like it has one. */
+  const unsureMissing = (f: EditField) => isMissing(f.name, (gateValues[f.name] ?? entryValue(entry, f.name)) as string | string[] | null);
   const touchQuestion = (index: number, field: string) => setQTouched((touched) => ({ ...touched, [index]: [...new Set([...(touched[index] ?? []), field])] }));
   const markUnsure = (field: string) => setUDone((done) => (done.includes(field) ? done : [...done, field]));
   const hasFieldValue = (name: string) => {
@@ -816,16 +829,16 @@ function LiveEntry({
                   <div className="gate-field" key={u.field.name}>
                     <div className="gate-label-row">
                     <span className="gate-label">
-                        {u.field.name}: <span className="gate-current">{valueText(u.field) || "empty"}</span>
+                        {u.field.name}: <span className="gate-current">{unsureMissing(u.field) ? "empty" : valueText(u.field)}</span>
                       </span>
-                      {valueText(u.field) && (
+                      {!unsureMissing(u.field) && (
                         <button type="button" className="text-button" aria-pressed={unsureDone(u)} onClick={() => markUnsure(u.field.name)}>
                           {unsureDone(u) ? "Looks right ✓" : "Looks right"}
                         </button>
                       )}
                     </div>
                     {u.reason && <p className="gate-question">{u.reason}</p>}
-                    {valueText(u.field)
+                    {!unsureMissing(u.field)
                       ? fieldBlock(null, u.field, u.reason ?? "", () => markUnsure(u.field.name), `u:${u.field.name}`, true)
                       : gateEditor(u.field, () => markUnsure(u.field.name))}
                   </div>
