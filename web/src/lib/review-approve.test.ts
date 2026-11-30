@@ -484,3 +484,12 @@ function approveAttemptMissing() {
   assert.ok(attempt.kind === "prompt");
   return attempt.kind === "prompt" ? attempt.missing : [];
 }
+
+test("None on a URL question records the answer None and leaves the field empty", () => {
+  const entry = entryOf(page(full));
+  const state = approvePrompt(emptyQueue, entry.id, { payload: {}, answers: [{ index: 1, question: "LinkedIn?", answer: "None" }], confirmations: [], know: "" });
+  assert.deepEqual(state.answers[entry.id]["1"], { entryId: entry.id, questionIndex: 1, question: "LinkedIn?", answer: "None", at: state.answers[entry.id]["1"].at });
+  assert.equal(state.answers[entry.id]["1"].fieldSet, undefined, "no value is set");
+  assert.equal(state.edits[entry.id], undefined, "the field stays empty");
+  assert.equal(state.decisions[entry.id].action, "approve");
+});

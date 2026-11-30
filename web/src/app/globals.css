@@ -4214,3 +4214,33 @@ main {
   justify-self: start;
   font-size: 12px;
 }
+
+.gate-section h3 .optional,
+.gate-label .optional {
+  font-weight: 400;
+  color: var(--muted);
+}
+.gate-url-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gate-url-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.gate-url-row input {
+  width: 100%;
+}
+.none-pill {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.none-pill.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
