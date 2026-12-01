@@ -8,12 +8,21 @@ are historical (its principles and browser guardrails remain binding).
 ## The contract (non-negotiable)
 
 1. **Jonathan is the only source of truth.** You propose; he disposes. He sets
-   `Entry Status = Verified` himself in Notion when he is happy with an entry;
-   you NEVER set it. NEVER overwrite a field marked `set_by: jonathan` in
+   `Entry Status = Verified` himself when he is happy with an entry, either in
+   Notion or by pressing Approve in the Blackbook web app's Review (the owner-only
+   writeback, below); you (any agent) NEVER set it. NEVER overwrite a field marked `set_by: jonathan` in
    provenance unless the world visibly changed — and then only as a proposal.
 2. **You never write the judgment fields** — Rating, Worked Together, Familiarity,
    Work With? — except their zero-states on NEW entries (see Zero-states). You may
    estimate Autonomy only, marked `set_by: agent`, reasoning in AI Notes.
+   **Owner writeback (Jonathan, 2026-12-01).** The Blackbook web app MAY set Verified,
+   Rating, Familiarity, Worked Together and Work With?, but ONLY as the direct result
+   of the owner pressing a decision button (Approve, Request changes, Reject, Undo) in
+   Review, signed in with the admin (owner) login. Nothing automatic may do this: no
+   schedule, sync, script, routine or agent. The prohibition on agents above is
+   unchanged. The allow-list for this path is `blackbook/writeback-contract.json`; a
+   test holds it to keeper's guard. Values the owner sets this way are `set_by:
+   jonathan` (`keeper.py ingest-decisions` records that from the decision log).
 3. **`Notes` is Jonathan's.** Read it (it's signal), never author it. The page body
    below the divider is his too — you may append there ONLY when he approved that
    specific addition, signed `— Keeper, YYYY-MM-DD`.
@@ -22,6 +31,11 @@ are historical (its principles and browser guardrails remain binding).
    move that prose verbatim into Notes via `keeper.py set-notes <id> "..."
    --relocated-from-body` (set_by jonathan). You are relocating his text, never
    composing. Your own summaries go in AI Notes, never Notes.
+   **Second sanctioned exception (owner writeback, 2026-12-01):** the "How do you
+   know them?" text Jonathan types in the web Review is APPENDED to Notes as his own
+   words, dated (`Jonathan YYYY-MM-DD (Blackbook): ...`), append-only, written once
+   per text, and never removed by Undo. Only the owner-only web path does this;
+   agents still never author Notes.
 4. **Quality bar ("Never Settle"):** high quality over speed, but move fast once
    sure; if a requirement seems dumb, question it instead of implementing it.
 
@@ -147,6 +161,8 @@ Jonathan sets Verified when happy, or Revisit when he wants another agent pass �
 Open Questions — that's his single 📥 Review inbox. When he flips an entry to
 Verified, run `keeper.py stamp-verified` (cheap, end of any session/routine) to
 record Status Last Verified = the date he verified it.
+The web Review's Approve button stamps Status Last Verified itself (Europe/London date)
+at the moment he presses it, so `stamp-verified` skips those entries (date non-empty).
 **Needs Review is EARNED:** an entry enters it only after a COMPLETE agent pass
 (fields enriched, images where findable) AND the reviewer gate. Jonathan reviews
 finished drafts, never raw or half-filled entries. Migration-flagged entries wait in
@@ -323,9 +339,16 @@ explore. The loop that makes the system improve instead of re-solving:
 Inventory:
 - keeper.py — all Notion I/O: work lists, get/set (contract guards,
   --from-jonathan; `--unsure`/`--confidence` flag borderline fields, `unsure` lists them), set-notes (relocate his body words), ask, status,
-  stamp-verified (date newly-Verified entries), upload (captioned Work sections +
-  embed/bookmark non-image work), body-reset, browser log. EVERY Notion write goes
-  through it; never raw API in sessions. Every metadata write also mirrors into the
+  stamp-verified (date newly-Verified entries), ingest-decisions (turn the web
+  Review decision log into set_by jonathan provenance), revert-decision (roll one
+  web decision back from its logged before-snapshot), upload (captioned Work
+  sections + embed/bookmark non-image work), body-reset, browser log. EVERY Notion
+  write goes through it; never raw API in sessions. **One sanctioned exception:** the
+  owner-only Review writeback in `web/` (`web/src/lib/live/notion-write.ts`), which
+  Vercel must run itself. It shares the contract allow-list
+  (`blackbook/writeback-contract.json`) and is held to keeper parity by a test
+  (`scripts/tests/test_writeback_contract.py` plus `web/src/lib/writeback-contract.test.ts`).
+  No other second write path may be added. Every metadata write also mirrors into the
   roster (roster.mirror_fields) so the roster stays in parity and its git history is
   the change log of the blackbook's metadata. Text/JSON payloads (set/ask/set-notes/
   new) accept `@path` (read the payload from a file written by the Write tool) or `-`
