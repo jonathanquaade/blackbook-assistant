@@ -160,6 +160,16 @@ async function main() {
       check(open.status === 503, `${api.split("?")[0]} with credentials and Notion unreachable fails closed with 503 (${open.status})`);
     }
 
+    // Owner writeback (stage 3): closed without credentials, and shadow (403, no Notion call) by default with them.
+    for (const [api, method] of [["/api/review/decision", "POST"], ["/api/review/undo", "POST"], ["/api/review/mode", "GET"]] as const) {
+      const denied = await fetch(`${base}${api}`, { method, body: method === "POST" ? "{}" : undefined, redirect: "manual" });
+      check(denied.status === 401, `${api} without credentials is refused (${denied.status})`);
+    }
+    const shadow = await fetch(`${base}/api/review/decision`, { method: "POST", headers: { authorization: auth, "content-type": "application/json" }, body: "{}" });
+    check(shadow.status === 403, `/api/review/decision is shadow (403) while BLACKBOOK_WRITEBACK is unset (${shadow.status})`);
+    const mode = await fetch(`${base}/api/review/mode`, { headers: { authorization: auth } });
+    check(mode.status === 200 && (await mode.json()).mode === "off", "/api/review/mode reports off by default");
+
     const search = await fetch(`${base}/api/search`, {
       method: "POST",
       headers: { authorization: auth, "content-type": "application/json" },
