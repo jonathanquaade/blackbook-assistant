@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { pilotAllows, requireReviewer, writebackConfig } from "@/lib/live/access";
+import { pilotAllows, requireReviewer, resolveWriteback } from "@/lib/live/access";
 import { applyUndo } from "@/lib/live/writeback";
 import { checkUndo, readBody } from "@/lib/live/writeback-request";
 import { writebackDeps } from "@/lib/live/writeback-service";
@@ -14,7 +14,7 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 export async function POST(request: Request) {
   const access = await requireReviewer(request.headers);
   if ("denied" in access) return access.denied;
-  const config = writebackConfig();
+  const config = await resolveWriteback(writebackDeps().botId);
   if (config.mode !== "on") return NextResponse.json({ state: "shadow" }, { status: 403, headers: NO_STORE });
   const parsed = await readBody(request, checkUndo);
   if (!parsed.ok) return NextResponse.json({ state: "invalid", error: parsed.error }, { status: parsed.status, headers: NO_STORE });

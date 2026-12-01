@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { liveSetting } from "./config";
 import { requireOwner } from "./guard";
+import { WRITEBACK_BOT_IDS } from "./writeback-contract";
 
 /**
  * Review is an admin-level feature (Jonathan, 2026-12-01): only the owner login may review portfolios or
@@ -50,3 +51,26 @@ export function writebackConfig(): WritebackConfig {
 
 export const pilotAllows = (config: WritebackConfig, pageId: string) =>
   config.mode === "dry" || Boolean(config.pilot?.includes(normaliseId(pageId)));
+
+/** Committed bot ids plus the optional env override BLACKBOOK_WRITEBACK_BOT_IDS. */
+export const allowedBotIds = () => [
+  ...WRITEBACK_BOT_IDS,
+  ...(liveSetting("BLACKBOOK_WRITEBACK_BOT_IDS") ?? "").split(",").map((id) => id.trim()).filter(Boolean),
+];
+
+/**
+ * writebackConfig() plus the bot-id rule: live writes (mode "on") are refused unless the write key's own bot
+ * id (GET /v1/users/me, cached by the caller) is in the committed list. Writeback can therefore never be live
+ * without keeper knowing whose decision-log comments to trust. If the id cannot be read, or is not listed,
+ * the mode falls back to off.
+ */
+export async function resolveWriteback(botId: () => Promise<string>): Promise<WritebackConfig & { refused?: string }> {
+  const config = writebackConfig();
+  if (config.mode !== "on") return config;
+  try {
+    if (allowedBotIds().includes(await botId())) return config;
+    return { mode: "off", pilot: null, refused: "The write integration's bot id is not in blackbook/writeback-contract.json." };
+  } catch {
+    return { mode: "off", pilot: null, refused: "The write integration could not be identified." };
+  }
+}

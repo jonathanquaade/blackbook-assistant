@@ -3,15 +3,15 @@ import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { canReview, normaliseId, pilotAllows, writebackConfig } from "./live/access";
+import { canReview, normaliseId, pilotAllows, resolveWriteback, writebackConfig } from "./live/access";
 import { setWritebackDepsForTest } from "./live/writeback-service";
 import { GET as modeRoute } from "../app/api/review/mode/route";
 import { POST as decisionRoute } from "../app/api/review/decision/route";
 import { POST as undoRoute } from "../app/api/review/undo/route";
-import { createFakeNotion, DECISION, ID, makePage } from "./writeback-fake";
+import { BOT, createFakeNotion, DECISION, ID, makePage } from "./writeback-fake";
 
 const PASSWORD = "writeback-test-password-123";
-const ENV = ["BLACKBOOK_OWNER_PASSWORD", "BLACKBOOK_ALLOW_HTTP_LOOPBACK", "BLACKBOOK_REPO_ROOT", "BLACKBOOK_WRITEBACK", "BLACKBOOK_WRITEBACK_IDS", "NOTION_WRITE_API_KEY"] as const;
+const ENV = ["BLACKBOOK_OWNER_PASSWORD", "BLACKBOOK_ALLOW_HTTP_LOOPBACK", "BLACKBOOK_REPO_ROOT", "BLACKBOOK_WRITEBACK", "BLACKBOOK_WRITEBACK_IDS", "NOTION_WRITE_API_KEY", "BLACKBOOK_WRITEBACK_BOT_IDS"] as const;
 
 async function withEnv(values: Partial<Record<(typeof ENV)[number], string>>, run: () => Promise<void> | void) {
   const saved = Object.fromEntries(ENV.map((name) => [name, process.env[name]]));
@@ -122,7 +122,7 @@ test("mode dry: returns the planned diff, never writes, undo is closed", async (
 });
 
 test("mode on: only pilot ids are written; the rest stay shadow", async () => {
-  await withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "k", BLACKBOOK_WRITEBACK_IDS: ID(1) }, async () => {
+  await withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "k", BLACKBOOK_WRITEBACK_IDS: ID(1), BLACKBOOK_WRITEBACK_BOT_IDS: BOT }, async () => {
     const fake = createFakeNotion([makePage(ID(1)), makePage(ID(2))]);
     setWritebackDepsForTest(fake.deps);
     const other = await decisionRoute(post("/api/review/decision", body(2, 2)));
@@ -157,4 +157,35 @@ test("request validation: bad ids, bad shapes, oversize and invalid JSON are ref
     for (const [payload, status] of cases) assert.equal((await decisionRoute(post("/api/review/decision", payload))).status, status, JSON.stringify(payload).slice(0, 60));
     assert.equal(fake.calls.length, 0);
   });
+});
+
+test("live mode is refused unless the write key's own bot id is in the committed list", async () => {
+  const live = { BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "k", BLACKBOOK_WRITEBACK_IDS: ID(1) };
+  let asked = 0;
+  const bot = (id: string) => async () => (asked++, id);
+  // the committed list is empty today, so nothing is live
+  await withEnv(live, async () => {
+    assert.equal((await resolveWriteback(bot(BOT))).mode, "off");
+    const fake = createFakeNotion([makePage(ID(1))]);
+    setWritebackDepsForTest(fake.deps);
+    assert.equal((await decisionRoute(post("/api/review/decision", body()))).status, 403);
+    assert.equal((await undoRoute(post("/api/review/undo", { decisionId: DECISION(1), entryId: ID(1) }))).status, 403);
+    assert.equal(fake.writes().length, 0);
+    assert.deepEqual(await (await modeRoute(get("/api/review/mode"))).json(), { mode: "off", pilotCount: 0 });
+  });
+  // a different integration's id: refused
+  await withEnv({ ...live, BLACKBOOK_WRITEBACK_BOT_IDS: "someone-else" }, async () => assert.equal((await resolveWriteback(bot(BOT))).mode, "off"));
+  // the id cannot be read: refused
+  await withEnv({ ...live, BLACKBOOK_WRITEBACK_BOT_IDS: BOT }, async () => assert.equal((await resolveWriteback(async () => { throw new Error("down"); })).mode, "off"));
+  // listed: live, with the pilot
+  await withEnv({ ...live, BLACKBOOK_WRITEBACK_BOT_IDS: `x, ${BOT}` }, async () => {
+    const config = await resolveWriteback(bot(BOT));
+    assert.equal(config.mode, "on");
+    assert.deepEqual(config.pilot, [normaliseId(ID(1))]);
+  });
+  // dry and off never ask Notion who the bot is
+  asked = 0;
+  await withEnv({ BLACKBOOK_WRITEBACK: "dry" }, async () => assert.equal((await resolveWriteback(bot(BOT))).mode, "dry"));
+  await withEnv({}, async () => assert.equal((await resolveWriteback(bot(BOT))).mode, "off"));
+  assert.equal(asked, 0);
 });

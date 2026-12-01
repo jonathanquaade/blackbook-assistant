@@ -3,7 +3,8 @@ name: Ingest Review decisions
 # The web Review (owner-only writeback) logs each decision as a Notion page comment. This job turns those
 # into set_by jonathan provenance in git (keeper.py ingest-decisions), hourly, because Vercel cannot commit.
 # keeper also ingests per page at the start of set/status/ask/get, so this is the catch-all.
-# Skips cleanly when NOTION_API_KEY or BLACKBOOK_WRITEBACK_BOT_IDS is not set (the writeback is off by default).
+# Skips cleanly when NOTION_API_KEY is not set. The web write integration's bot id is committed in
+# blackbook/writeback-contract.json (writeback_bot_ids); while that list is empty keeper ingests nothing and exits 0.
 # NOTION_API_KEY here must be the Keeper integration, with "Read comments" enabled. The web write key
 # (NOTION_WRITE_API_KEY) never goes to GitHub.
 on:
@@ -27,10 +28,9 @@ jobs:
         id: gate
         env:
           NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
-          BOT_IDS: ${{ secrets.BLACKBOOK_WRITEBACK_BOT_IDS || vars.BLACKBOOK_WRITEBACK_BOT_IDS }}
         run: |
-          if [ -z "$NOTION_API_KEY" ] || [ -z "$BOT_IDS" ]; then
-            echo "NOTION_API_KEY or BLACKBOOK_WRITEBACK_BOT_IDS is not set; skipping decision ingest." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -z "$NOTION_API_KEY" ]; then
+            echo "NOTION_API_KEY is not set; skipping decision ingest." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -42,7 +42,6 @@ jobs:
         env:
           NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
           NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}
-          BLACKBOOK_WRITEBACK_BOT_IDS: ${{ secrets.BLACKBOOK_WRITEBACK_BOT_IDS || vars.BLACKBOOK_WRITEBACK_BOT_IDS }}
         run: |
           python3 scripts/keeper.py ingest-decisions --since 48 | tee -a "$GITHUB_STEP_SUMMARY"
           git config user.name "keeper-ingest"

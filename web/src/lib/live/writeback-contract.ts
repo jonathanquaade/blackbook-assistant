@@ -17,6 +17,12 @@ export const STATUS_FROM = "Needs Review";
 export const STATUS_AFTER: Record<Action, string> = { approve: "Verified", "request-changes": "Revisit", reject: "Rejected" };
 export const NOTES_SIGNATURE = (date: string) => `Jonathan ${date} (Blackbook): `;
 export const WRITEBACK_TIMEZONE = "Europe/London";
+/**
+ * Bot user ids of the web write integration, committed (not secret). Mirrors writeback_bot_ids in
+ * blackbook/writeback-contract.json (a test holds them equal). Empty until Jonathan creates the integration
+ * and its id is committed; while empty, BLACKBOOK_WRITEBACK=1 is refused.
+ */
+export const WRITEBACK_BOT_IDS: readonly string[] = [];
 
 /** Every Notion property the writeback may ever send, nothing else. */
 export const WRITABLE: readonly string[] = [...EDITABLE, ...OWNER_PROPERTIES];
@@ -28,4 +34,5 @@ export const CONTRACT_SNAPSHOT = {
   never_written: [...NEVER_WRITTEN],
   entry_status: { from: STATUS_FROM, ...STATUS_AFTER },
   timezone: WRITEBACK_TIMEZONE,
+  writeback_bot_ids: [...WRITEBACK_BOT_IDS],
 };

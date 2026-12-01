@@ -182,10 +182,11 @@ class Cli(Base):
         self.assertIn('set_by jonathan', r.stdout)
         self.assertIn('dry run, nothing written', r.stdout)
 
-    def test_refuses_without_trusted_bot_ids(self):
-        r = self.run_cli('ingest-decisions', '--fixture', self.fixture([]), bots='')
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn('BLACKBOOK_WRITEBACK_BOT_IDS', r.stderr)
+    def test_nothing_registered_means_nothing_to_ingest(self):
+        r = self.run_cli('ingest-decisions', '--fixture', self.fixture([comment(decision())]), bots='')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('nothing to ingest', r.stdout)
+        self.assertFalse(os.path.exists(keeper.prov_path(PAGE)))
 
     def test_get_shows_none_and_answers(self):
         rec = decision(after={'Entry Status': 'Verified'}, before={}, none=['LinkedIn'], answers=[{'questionIndex': 0, 'question': 'q?', 'answer': 'a'}])

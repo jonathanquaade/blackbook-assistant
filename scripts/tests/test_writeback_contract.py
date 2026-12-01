@@ -25,6 +25,7 @@ def no_api(*a, **k):
 
 class ContractParity(unittest.TestCase):
     def setUp(self):
+        p0 = mock.patch.object(keeper, 'contract_bot_ids', return_value=['bot']); p0.start(); self.addCleanup(p0.stop)
         p1 = mock.patch.object(keeper, 'prov_set_by', return_value=None)
         p2 = mock.patch.object(keeper, 'api', side_effect=no_api)
         p1.start(); p2.start()
@@ -76,12 +77,14 @@ class ContractParity(unittest.TestCase):
 
 
 class FailClosed(unittest.TestCase):
-    """When the decision log could not be ingested, agents may not write ANY contract field."""
+    """With a web write integration registered, agents may not write ANY contract field when the decision
+    log could not be ingested. With none registered the gate is open."""
 
     def setUp(self):
         keeper._INGEST.clear()
         self.addCleanup(keeper._INGEST.clear)
         p = mock.patch.object(keeper, 'prov_set_by', return_value=None); p.start(); self.addCleanup(p.stop)
+        self.ids = mock.patch.object(keeper, 'contract_bot_ids', return_value=['bot']); self.ids.start(); self.addCleanup(self.ids.stop)
 
     def all_fields(self):
         return set(CONTRACT['editable_fields']) | set(CONTRACT['owner_properties']) | set(CONTRACT['judgment_fields'])
@@ -99,23 +102,47 @@ class FailClosed(unittest.TestCase):
                 mock.patch.object(keeper, 'list_comments', side_effect=api), mock.patch.object(keeper, 'api', side_effect=no_api):
             keeper.auto_ingest(PAGE)
 
-    def test_never_attempted(self):
+    def test_the_committed_list_is_empty_until_the_integration_exists(self):
+        self.assertEqual(CONTRACT['writeback_bot_ids'], [])
+        self.ids.stop()
+        with mock.patch.object(keeper, 'ENV', {}), mock.patch.dict(os.environ, {'BLACKBOOK_WRITEBACK_BOT_IDS': ''}):
+            self.assertEqual(keeper.trusted_bot_ids(), set())
+        self.ids.start()
+
+    def test_empty_list_means_the_gate_is_open(self):
+        with mock.patch.object(keeper, 'contract_bot_ids', return_value=[]), mock.patch.object(keeper, 'ENV', {}), \
+                mock.patch.dict(os.environ, {'BLACKBOOK_WRITEBACK_BOT_IDS': '', 'KEEPER_NO_INGEST': '1'}):
+            keeper.ingest_gate(PAGE, {f: 1 for f in self.all_fields()})  # ingest never attempted: still open
+            keeper.auto_ingest(PAGE)
+            self.assertIsNone(keeper._INGEST[PAGE])
+            keeper.guard(PAGE, {'Capabilities': ['Web design'], 'Work Status': 'Freelance'})
+
+    def test_empty_list_still_keeps_the_per_field_contract(self):
+        with mock.patch.object(keeper, 'contract_bot_ids', return_value=[]), mock.patch.object(keeper, 'ENV', {}), mock.patch.dict(os.environ, {'BLACKBOOK_WRITEBACK_BOT_IDS': ''}):
+            for fields in ({'Notes': 'x'}, {'Entry Status': 'Verified'}, {'Rating': '5'}):
+                with self.assertRaises(SystemExit):
+                    keeper.guard(PAGE, fields)
+
+    def test_non_empty_list_and_never_attempted_is_closed(self):
         self.assert_all_refused('has not run')
 
-    def test_bot_ids_unset(self):
-        self.run_ingest({'BLACKBOOK_WRITEBACK_BOT_IDS': '', 'KEEPER_NO_INGEST': ''}, lambda *_: [])
-        self.assert_all_refused('BLACKBOOK_WRITEBACK_BOT_IDS is not set')
-
-    def test_no_ingest_flag(self):
-        self.run_ingest({'BLACKBOOK_WRITEBACK_BOT_IDS': 'bot', 'KEEPER_NO_INGEST': '1'}, lambda *_: [])
+    def test_non_empty_list_and_no_ingest_flag_is_closed(self):
+        self.run_ingest({'BLACKBOOK_WRITEBACK_BOT_IDS': '', 'KEEPER_NO_INGEST': '1'}, lambda *_: [])
         self.assert_all_refused('KEEPER_NO_INGEST')
 
-    def test_comments_forbidden_or_any_error(self):
+    def test_env_override_alone_also_registers_an_integration(self):
+        self.ids.stop()
+        with mock.patch.object(keeper, 'contract_bot_ids', return_value=[]), mock.patch.dict(os.environ, {'BLACKBOOK_WRITEBACK_BOT_IDS': 'bot', 'KEEPER_NO_INGEST': '1'}), mock.patch.object(keeper, 'ENV', {}):
+            self.run_ingest({}, lambda *_: [])
+            self.assert_all_refused('KEEPER_NO_INGEST')
+        self.ids.start()
+
+    def test_non_empty_list_and_comments_forbidden_or_any_error_is_closed(self):
         for failure in (SystemExit('API error 403 on GET comments'), RuntimeError('boom')):
             keeper._INGEST.clear()
             def fail(*_, failure=failure):
                 raise failure
-            self.run_ingest({'BLACKBOOK_WRITEBACK_BOT_IDS': 'bot', 'KEEPER_NO_INGEST': ''}, fail)
+            self.run_ingest({'BLACKBOOK_WRITEBACK_BOT_IDS': '', 'KEEPER_NO_INGEST': ''}, fail)
             self.assert_all_refused('ingest failed')
 
     def test_every_keeper_write_path_is_gated(self):
@@ -130,9 +157,6 @@ class FailClosed(unittest.TestCase):
             self.assertIn('cannot confirm', str(ctx.exception))
 
     def test_a_successful_ingest_reopens_writes(self):
-        self.run_ingest({'BLACKBOOK_WRITEBACK_BOT_IDS': 'bot', 'KEEPER_NO_INGEST': ''}, lambda *_: [])
-        # api is mocked to raise, so the page read fails: still closed
-        self.assert_all_refused('ingest failed')
         keeper._INGEST[PAGE] = None
         keeper.guard(PAGE, {'Capabilities': ['Web design']})
 

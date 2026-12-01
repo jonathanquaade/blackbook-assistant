@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireReviewer, writebackConfig } from "@/lib/live/access";
+import { writebackDeps } from "@/lib/live/writeback-service";
+import { requireReviewer, resolveWriteback } from "@/lib/live/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,6 +11,6 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 export async function GET(request: Request) {
   const access = await requireReviewer(request.headers);
   if ("denied" in access) return access.denied;
-  const { mode, pilot } = writebackConfig();
+  const { mode, pilot } = await resolveWriteback(writebackDeps().botId);
   return NextResponse.json({ mode, pilotCount: pilot?.length ?? 0 }, { headers: NO_STORE });
 }

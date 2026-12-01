@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { repoRoot } from "./live/paths";
-import { CONTRACT_SNAPSHOT, WRITABLE } from "./live/writeback-contract";
+import { CONTRACT_SNAPSHOT, WRITABLE, WRITEBACK_BOT_IDS } from "./live/writeback-contract";
 import { EDITABLE } from "./live/review-schema";
 
 const contract = JSON.parse(readFileSync(path.join(repoRoot(), "blackbook", "writeback-contract.json"), "utf8"));
@@ -24,6 +24,7 @@ test("the web allow-list equals blackbook/writeback-contract.json", () => {
   assert.deepEqual(CONTRACT_SNAPSHOT.never_written, contract.never_written);
   assert.deepEqual(CONTRACT_SNAPSHOT.entry_status, contract.entry_status);
   assert.equal(CONTRACT_SNAPSHOT.timezone, contract.timezone);
+  assert.deepEqual([...WRITEBACK_BOT_IDS], contract.writeback_bot_ids);
   assert.deepEqual([...EDITABLE], contract.editable_fields);
 });
 
@@ -62,7 +63,7 @@ test("only the two owner routes can start a decision or an undo, and only the se
   for (const route of ["app/api/review/decision/route.ts", "app/api/review/undo/route.ts", "app/api/review/mode/route.ts"]) {
     const text = read(path.join(src, route));
     assert.match(text, /requireReviewer\(request\.headers\)/);
-    assert.ok(text.indexOf("requireReviewer") < text.indexOf("writebackConfig()"), "auth before anything else");
+    assert.ok(text.indexOf("requireReviewer") < text.indexOf("resolveWriteback("), "auth before anything else");
   }
 });
 

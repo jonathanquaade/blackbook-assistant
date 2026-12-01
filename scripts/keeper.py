@@ -208,18 +208,21 @@ def contract_fields():
     return set(c['editable_fields']) | set(c['owner_properties']) | set(c['judgment_fields'])
 
 def ingest_gate(page_id, fields):
-    """FAIL CLOSED (QA, 2026-12-01). The web Review can set fields at any moment and keeper only learns
-    of it by ingesting the page's decision log. If that could not run (bot ids unset, KEEPER_NO_INGEST,
+    """FAIL CLOSED (QA, 2026-12-01), but only once a web write integration is registered (a non-empty
+    writeback_bot_ids in the contract, or the env override); with none, no decision can exist and agents
+    work as before. The web Review can set fields at any moment and keeper only learns of it by
+    ingesting the page's decision log. If that could not run (KEEPER_NO_INGEST,
     a 403 on comments, any error) we cannot tell whether Jonathan just set a field, so agent writes to
     ANY contract field are refused for that page. Fields outside the contract (Images, AI Notes, Source,
     links to nothing he can edit in Review, ...) are unaffected."""
+    if not trusted_bot_ids(): return  # no web write integration is registered: no decision can exist
     reason = _INGEST.get(page_id, 'decision ingest has not run for this page')
     if reason is None: return
     blocked = sorted(f for f in fields if f in contract_fields())
     if blocked:
         sys.exit(f'CONTRACT: cannot confirm what Jonathan set in the web Review for {page_id} ({reason}); '
-                 f'refusing writes to {blocked}. Set BLACKBOOK_WRITEBACK_BOT_IDS, give the Notion key '
-                 'Read comments, unset KEEPER_NO_INGEST, then retry.')
+                 f'refusing writes to {blocked}. Give the Notion key Read comments, unset KEEPER_NO_INGEST, '
+                 'then retry.')
 
 def guard(page_id, fields):
     ingest_gate(page_id, fields)
@@ -715,11 +718,19 @@ def cmd_stamp_verified():
 DECISION_PREFIX = 'BBWB1 '
 DECISIONS_DIR = os.path.join(REPO, 'state', 'decisions')
 
+def contract_bot_ids():
+    """The web write integration's bot ids, COMMITTED in blackbook/writeback-contract.json (not secret).
+    The web server refuses BLACKBOOK_WRITEBACK=1 unless its own bot id is listed, so while this is empty
+    no writeback can have happened."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'blackbook', 'writeback-contract.json')
+    with open(path) as f: return list(json.load(f).get('writeback_bot_ids') or [])
+
 def trusted_bot_ids(extra=None):
-    """Ids of the web app's write integration. Only comments authored by these are believed:
-    anyone with page access can add a comment, so an unlisted author is ignored (forged log)."""
+    """Ids of the web app's write integration: the committed list plus the optional env override
+    BLACKBOOK_WRITEBACK_BOT_IDS. Only comments authored by these are believed: anyone with page access
+    can add a comment, so an unlisted author is ignored (forged log)."""
     raw = (ENV.get('BLACKBOOK_WRITEBACK_BOT_IDS') or os.environ.get('BLACKBOOK_WRITEBACK_BOT_IDS') or '')
-    ids = {x.strip() for x in raw.split(',') if x.strip()}
+    ids = {x.strip() for x in raw.split(',') if x.strip()} | set(contract_bot_ids())
     if extra: ids |= set(extra)
     return ids
 
@@ -867,8 +878,8 @@ def auto_ingest(page_id):
     recorded in _INGEST: any reason it could not run (no bot ids, KEEPER_NO_INGEST, 403, error) makes
     ingest_gate refuse agent writes to contract fields on this page. It never raises."""
     bots = trusted_bot_ids()
+    if not bots: _INGEST[page_id] = None; return  # nothing registered, so nothing to ingest and nothing to fear
     if os.environ.get('KEEPER_NO_INGEST') or ENV.get('KEEPER_NO_INGEST'): _INGEST[page_id] = 'KEEPER_NO_INGEST is set'; return
-    if not bots: _INGEST[page_id] = 'BLACKBOOK_WRITEBACK_BOT_IDS is not set'; return
     try:
         ingest_page(page_id, list_comments(page_id), entry_dict(api(f'pages/{page_id}')), bots)
         _INGEST[page_id] = None
@@ -881,14 +892,17 @@ def cmd_ingest_decisions(page=None, since_hours=48, dry_run=False, fixture=None)
     """Record the web Review decisions as provenance (set_by jonathan). Hourly in CI
     (.github/workflows/ingest-decisions.yml) and per page at the start of keeper set/status/ask/get.
 
-    Needs BLACKBOOK_WRITEBACK_BOT_IDS (the web write integration's user id, comma separated) and a
-    Notion key that can read comments; without the ids it refuses rather than trusting anybody.
+    Needs the web write integration's bot id in the contract's writeback_bot_ids (or the env override
+    BLACKBOOK_WRITEBACK_BOT_IDS) and a Notion key that can read comments. With no id registered it
+    does nothing and exits 0 (no writeback can have happened); it never trusts an unlisted author.
     --since HOURS   only pages edited in the last N hours (default 48; ingest is idempotent, overlap is free)
     --dry-run       print what would change, write nothing (no provenance, ledger or roster)
     --fixture FILE  JSON {"<page_id>": {"comments": [...], "live": {...}}}: no Notion access at all
                     (tests, and a safe dry run against a fake log)"""
     bots = trusted_bot_ids()
-    if not bots: sys.exit('ingest-decisions needs BLACKBOOK_WRITEBACK_BOT_IDS (the web write integration user id)')
+    if not bots:
+        print('ingest-decisions: no writeback bot id registered (contract writeback_bot_ids is empty); nothing to ingest')
+        return
     total = 0
     if fixture:
         for pid, item in json.load(open(fixture)).items():
