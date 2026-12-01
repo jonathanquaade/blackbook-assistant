@@ -57,7 +57,8 @@ export const pilotAllows = (config: WritebackConfig, pageId: string) =>
  * writeback-contract.ts). There is no env override on the web side: a deploy setting must not be able to
  * widen who may write. `committed` is a parameter for tests only.
  */
-export const allowedBotIds = (committed: readonly string[] = WRITEBACK_BOT_IDS) => [...committed];
+/** Ids compare lowercase with dashes stripped (keeper does the same), so a pasted or dashed id still matches. */
+export const allowedBotIds = (committed: readonly string[] = WRITEBACK_BOT_IDS) => committed.map(normaliseId);
 
 /**
  * writebackConfig() plus the bot-id rule: live writes (mode "on") are refused unless the write key's own bot
@@ -69,7 +70,7 @@ export async function resolveWriteback(botId: () => Promise<string>, committed: 
   const config = writebackConfig();
   if (config.mode !== "on") return config;
   try {
-    if (allowedBotIds(committed).includes(await botId())) return config;
+    if (allowedBotIds(committed).includes(normaliseId(await botId()))) return config;
     return { mode: "off", pilot: null, refused: "The write integration's bot id is not in blackbook/writeback-contract.json." };
   } catch {
     return { mode: "off", pilot: null, refused: "The write integration could not be identified." };

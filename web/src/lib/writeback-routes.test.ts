@@ -193,6 +193,8 @@ test("live mode is refused unless the write key's own bot id is in the committed
     assert.equal(config.mode, "on");
     assert.deepEqual(config.pilot, [normaliseId(ID(1))]);
   }));
+  // case and dashes do not matter, on either side
+  await withCommitted([BOT.toUpperCase()], () => withEnv(live, async () => assert.equal((await resolveWriteback(bot(BOT.replace(/(.{8})(.{4})/, "$1-$2-")))).mode, "on")));
   // an env var can never stand in for the committed list: empty committed list + env = refused
   await withCommitted([], () => withEnv({ ...live, BLACKBOOK_WRITEBACK_BOT_IDS: BOT }, async () => assert.equal((await resolveWriteback(bot(BOT))).mode, "off")));
   // dry and off never ask Notion who the bot is

@@ -109,6 +109,15 @@ class FailClosed(unittest.TestCase):
             self.assertEqual(keeper.trusted_bot_ids(), set())
         self.ids.start()
 
+    def test_bot_ids_compare_lowercase_without_dashes(self):
+        self.ids.stop()
+        with mock.patch.object(keeper, 'contract_bot_ids', return_value=['AB-CD']), mock.patch.object(keeper, 'ENV', {}), \
+                mock.patch.dict(os.environ, {'BLACKBOOK_WRITEBACK_BOT_IDS': 'EF-gh'}):
+            self.assertEqual(keeper.trusted_bot_ids(), {'abcd', 'efgh'})
+            comments = [{'created_by': {'id': 'aB-cD'}, 'rich_text': []}]
+            keeper.decode_decision_log(comments, keeper.trusted_bot_ids())  # does not raise; author matched
+        self.ids.start()
+
     def test_empty_list_means_the_gate_is_open(self):
         with mock.patch.object(keeper, 'contract_bot_ids', return_value=[]), mock.patch.object(keeper, 'ENV', {}), \
                 mock.patch.dict(os.environ, {'BLACKBOOK_WRITEBACK_BOT_IDS': '', 'KEEPER_NO_INGEST': '1'}):

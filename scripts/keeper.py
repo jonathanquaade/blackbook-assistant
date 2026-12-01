@@ -725,6 +725,11 @@ def contract_bot_ids():
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'blackbook', 'writeback-contract.json')
     with open(path) as f: return list(json.load(f).get('writeback_bot_ids') or [])
 
+def norm_bot_id(x):
+    """Bot ids compare lowercase with dashes stripped, the same rule as the web (normaliseId), because Notion
+    returns dashed uuids and people paste them either way."""
+    return str(x).strip().lower().replace('-', '')
+
 def trusted_bot_ids(extra=None):
     """Ids of the web app's write integration: the committed list plus the optional env override
     BLACKBOOK_WRITEBACK_BOT_IDS. The COMMITTED list (blackbook/writeback-contract.json) is the source of truth:
@@ -732,15 +737,15 @@ def trusted_bot_ids(extra=None):
     local runs and must never be used to trust an id the web would refuse. Only comments authored by these are believed: anyone with page access
     can add a comment, so an unlisted author is ignored (forged log)."""
     raw = (ENV.get('BLACKBOOK_WRITEBACK_BOT_IDS') or os.environ.get('BLACKBOOK_WRITEBACK_BOT_IDS') or '')
-    ids = {x.strip() for x in raw.split(',') if x.strip()} | set(contract_bot_ids())
-    if extra: ids |= set(extra)
+    ids = {norm_bot_id(x) for x in raw.split(',') if x.strip()} | {norm_bot_id(x) for x in contract_bot_ids()}
+    if extra: ids |= {norm_bot_id(x) for x in extra}
     return ids
 
 def decode_decision_log(comments, bots):
     """(decisions in log order, set of undone decision ids) from page comments."""
     decisions, undone = [], set()
     for c in comments:
-        if (c.get('created_by') or {}).get('id') not in bots: continue
+        if norm_bot_id((c.get('created_by') or {}).get('id') or '') not in {norm_bot_id(b) for b in bots}: continue
         raw = ''.join(x.get('plain_text', '') for x in c.get('rich_text', []))
         if not raw.startswith(DECISION_PREFIX): continue
         try: rec = json.loads(raw[len(DECISION_PREFIX):])
