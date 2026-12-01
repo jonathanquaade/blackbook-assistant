@@ -185,7 +185,32 @@ def encode(field, value):
 
 # ---- contract guards ----
 
+# Per page: None when the web Review decision log was ingested this run, else the reason it was not.
+# A page absent from the dict means ingest was never attempted, which is also a refusal.
+_INGEST = {}
+
+def contract_fields():
+    """Every property the owner-only web Review writeback may write (blackbook/writeback-contract.json)."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'blackbook', 'writeback-contract.json')
+    with open(path) as f: c = json.load(f)
+    return set(c['editable_fields']) | set(c['owner_properties']) | set(c['judgment_fields'])
+
+def ingest_gate(page_id, fields):
+    """FAIL CLOSED (QA, 2026-12-01). The web Review can set fields at any moment and keeper only learns
+    of it by ingesting the page's decision log. If that could not run (bot ids unset, KEEPER_NO_INGEST,
+    a 403 on comments, any error) we cannot tell whether Jonathan just set a field, so agent writes to
+    ANY contract field are refused for that page. Fields outside the contract (Images, AI Notes, Source,
+    links to nothing he can edit in Review, ...) are unaffected."""
+    reason = _INGEST.get(page_id, 'decision ingest has not run for this page')
+    if reason is None: return
+    blocked = sorted(f for f in fields if f in contract_fields())
+    if blocked:
+        sys.exit(f'CONTRACT: cannot confirm what Jonathan set in the web Review for {page_id} ({reason}); '
+                 f'refusing writes to {blocked}. Set BLACKBOOK_WRITEBACK_BOT_IDS, give the Notion key '
+                 'Read comments, unset KEEPER_NO_INGEST, then retry.')
+
 def guard(page_id, fields):
+    ingest_gate(page_id, fields)
     for f, v in fields.items():
         if f == 'Notes':
             sys.exit("CONTRACT: Notes is Jonathan's — never write it.")
@@ -413,6 +438,8 @@ def cmd_set(page_id, payload, source_url=None, from_jonathan=False, unsure=None,
     if from_jonathan:
         # values Jonathan stated himself (clip note / chat): set_by jonathan,
         # judgment fields allowed. Notes and Verified stay forbidden.
+        auto_ingest(page_id)
+        ingest_gate(page_id, fields)
         for f, v in fields.items():
             if f == 'Notes': sys.exit("CONTRACT: Notes is Jonathan's page-side field; his note text belongs in Source.")
             if f == 'Entry Status': sys.exit('CONTRACT: status flows stay agent-managed; he flips Verified in Notion.')
@@ -467,6 +494,7 @@ def cmd_ask(page_id, text, keep_status=False):
     # (Lesson 2026-07-11: scouts filing an Open Question were auto-dragged into
     # Jonathan's review inbox imageless, before the gate. Fix the tool, not each run.)
     auto_ingest(page_id)
+    ingest_gate(page_id, {'Open Questions': 1, **({} if keep_status else {'Entry Status': 1})})
     props = {'Open Questions': encode('Open Questions', text)}
     prov = {'Open Questions': text}
     if not keep_status:
@@ -816,15 +844,20 @@ def list_comments(page_id):
         cursor = r['next_cursor']
 
 def auto_ingest(page_id):
-    """Cheap per-page ingest at the start of a keeper write/read, so the contract guard sees a
-    decision Jonathan just made in the web Review (provenance only reaches git hourly otherwise).
-    Skipped without trusted bot ids or with KEEPER_NO_INGEST=1; a failure only warns."""
+    """Per-page ingest at the start of a keeper write/read, so the contract guard sees a decision
+    Jonathan just made in the web Review (provenance only reaches git hourly otherwise). The outcome is
+    recorded in _INGEST: any reason it could not run (no bot ids, KEEPER_NO_INGEST, 403, error) makes
+    ingest_gate refuse agent writes to contract fields on this page. It never raises."""
     bots = trusted_bot_ids()
-    if not bots or os.environ.get('KEEPER_NO_INGEST') or ENV.get('KEEPER_NO_INGEST'): return
+    if os.environ.get('KEEPER_NO_INGEST') or ENV.get('KEEPER_NO_INGEST'): _INGEST[page_id] = 'KEEPER_NO_INGEST is set'; return
+    if not bots: _INGEST[page_id] = 'BLACKBOOK_WRITEBACK_BOT_IDS is not set'; return
     try:
         ingest_page(page_id, list_comments(page_id), entry_dict(api(f'pages/{page_id}')), bots)
-    except SystemExit as e:
-        print(f'  (decision ingest skipped for {page_id}: {e})', file=sys.stderr)
+        _INGEST[page_id] = None
+    except BaseException as e:
+        if isinstance(e, KeyboardInterrupt): raise
+        _INGEST[page_id] = f'ingest failed: {str(e)[:160]}'
+        print(f'  (decision ingest failed for {page_id}: {e})', file=sys.stderr)
 
 def cmd_ingest_decisions(page=None, since_hours=48, dry_run=False, fixture=None):
     """Record the web Review decisions as provenance (set_by jonathan). Hourly in CI
@@ -862,6 +895,8 @@ def cmd_set_notes(page_id, text):
     his text, set_by jonathan, never agent-authored. Do NOT use this to write
     summaries or anything you composed — that is what AI Notes is for.
     """
+    auto_ingest(page_id)
+    ingest_gate(page_id, {'Notes': 1})
     api(f'pages/{page_id}', {'properties': {'Notes': encode('Notes', text)}})
     prov_update(page_id, {'Notes': text}, set_by='jonathan')
     print(f'set Notes on {page_id} (jonathan, relocated from body)')

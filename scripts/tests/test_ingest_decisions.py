@@ -67,6 +67,8 @@ class Ingest(Base):
 
     def test_guard_then_refuses_agents_on_ingested_fields(self):
         self.ingest([comment(decision(after={'Capabilities': ['Web design']}, before={'Capabilities': ['Brand identity']}))])
+        keeper._INGEST[PAGE] = None  # ingest ran; the refusal below must come from set_by jonathan alone
+        self.addCleanup(keeper._INGEST.clear)
         with mock.patch.object(keeper, 'api', side_effect=AssertionError('no notion')):
             with self.assertRaises(SystemExit):
                 keeper.guard(PAGE, {'Capabilities': ['Typography']})
@@ -122,6 +124,7 @@ class Ingest(Base):
         self.assertEqual(p['fields']['Notes']['set_by'], 'jonathan')
         self.assertEqual(p['answers'][0]['answer'], 'Yes since March')
         with mock.patch.object(keeper, 'api', side_effect=AssertionError('no notion')):
+            keeper._INGEST[PAGE] = None
             with self.assertRaises(SystemExit):  # agents may not fill a link he said does not exist
                 keeper.guard(PAGE, {'LinkedIn': 'https://linkedin.com/in/x'})
 
