@@ -232,10 +232,11 @@ class Cli(Base):
         self.assertIn('set_by jonathan', r.stdout)
         self.assertIn('dry run, nothing written', r.stdout)
 
-    def test_nothing_registered_means_nothing_to_ingest(self):
+    def test_a_comment_from_an_unlisted_author_is_ignored(self):
+        # The committed list now holds the shared integration; BOT (a test id) is not in it and no override is given.
         r = self.run_cli('ingest-decisions', '--fixture', self.fixture([comment(decision())]), bots='')
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn('nothing to ingest', r.stdout)
+        self.assertIn('0 actions', r.stdout)
         self.assertFalse(os.path.exists(keeper.prov_path(PAGE)))
 
     def test_get_shows_none_and_answers(self):

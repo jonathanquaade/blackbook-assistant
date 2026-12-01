@@ -102,12 +102,20 @@ class FailClosed(unittest.TestCase):
                 mock.patch.object(keeper, 'list_comments', side_effect=api), mock.patch.object(keeper, 'api', side_effect=no_api):
             keeper.auto_ingest(PAGE)
 
-    def test_the_committed_list_is_empty_until_the_integration_exists(self):
-        self.assertEqual(CONTRACT['writeback_bot_ids'], [])
+    def test_the_committed_list_is_exactly_the_shared_integration(self):
+        self.assertEqual(CONTRACT['writeback_bot_ids'], ['37df84ba-ae13-8165-ac87-00270311d6dc'])
         self.ids.stop()
         with mock.patch.object(keeper, 'ENV', {}), mock.patch.dict(os.environ, {'BLACKBOOK_WRITEBACK_BOT_IDS': ''}):
-            self.assertEqual(keeper.trusted_bot_ids(), set())
+            self.assertEqual(keeper.trusted_bot_ids(), {'37df84baae138165ac8700270311d6dc'})
         self.ids.start()
+
+    def test_agents_can_never_create_comments(self):
+        # The shared integration's comments are trusted as decisions, so keeper refuses the verb outright.
+        with mock.patch.object(keeper.urllib.request, 'urlopen', side_effect=AssertionError('reached the network')):
+            for path in ('comments', 'comments?x=1', '/comments'):
+                with self.assertRaises(SystemExit) as ctx:
+                    keeper.api(path, {'parent': {'page_id': PAGE}, 'rich_text': []}, method='POST')
+                self.assertIn('never create Notion comments', str(ctx.exception))
 
     def test_bot_ids_compare_lowercase_without_dashes(self):
         self.ids.stop()

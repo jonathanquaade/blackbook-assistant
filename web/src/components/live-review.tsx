@@ -22,6 +22,10 @@ interface WritebackMode {
   mode: "off" | "dry" | "on";
   /** How many entries are in the pilot. The ids stay on the server, which answers shadow for the rest. */
   pilotCount: number;
+  /** On with no pilot list: every Needs Review entry saves. */
+  all?: boolean;
+  /** BLACKBOOK_WRITEBACK=1 on a Vercel preview: behaves as dry, never saves. */
+  preview?: boolean;
   /** Setup only: the write key's bot id when it is not yet in the committed list. Not a secret. */
   writeBotId?: string;
 }
@@ -358,12 +362,16 @@ export function LiveReview() {
           locked={decisionLocked(state, entry.id)}
           onLocked={() => setSyncError(lockedNotice(peek(), entry.id) ?? "")}
           modeNote={
-            mode.mode === "dry"
+            mode.mode === "dry" && mode.preview
+              ? "Preview: dry run, decisions are planned against Notion and never saved from a preview"
+              : mode.mode === "dry"
               ? "Dry run: decisions are planned against Notion, nothing is saved"
               : mode.writeBotId
                 ? `Saving is ready: send Claude this id to enable: ${mode.writeBotId}`
                 : saves()
-                ? `Live pilot: ${mode.pilotCount} ${mode.pilotCount === 1 ? "entry saves" : "entries save"} to Notion (undo is available); all others stay shadow`
+                ? mode.all
+                  ? "Live: decisions save to Notion"
+                  : `Live pilot: ${mode.pilotCount} ${mode.pilotCount === 1 ? "entry saves" : "entries save"} to Notion (undo is available); all others stay shadow`
                 : "Shadow mode: not saved to Notion"
           }
           plan={plans[entry.id]}

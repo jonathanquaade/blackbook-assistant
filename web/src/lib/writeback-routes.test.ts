@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { WRITEBACK_BOT_IDS } from "./live/writeback-contract";
-import { canReview, normaliseId, pilotAllows, resolveWriteback, writebackConfig } from "./live/access";
+import { canReview, normaliseId, pilotAllows, resolveWriteback, writebackConfig, writeKey } from "./live/access";
 import { setWritebackDepsForTest } from "./live/writeback-service";
 import { GET as modeRoute } from "../app/api/review/mode/route";
 import { POST as decisionRoute } from "../app/api/review/decision/route";
@@ -12,7 +12,7 @@ import { POST as undoRoute } from "../app/api/review/undo/route";
 import { BOT, createFakeNotion, DECISION, ID, makePage } from "./writeback-fake";
 
 const PASSWORD = "writeback-test-password-123";
-const ENV = ["BLACKBOOK_OWNER_PASSWORD", "BLACKBOOK_ALLOW_HTTP_LOOPBACK", "BLACKBOOK_REPO_ROOT", "BLACKBOOK_WRITEBACK", "BLACKBOOK_WRITEBACK_IDS", "NOTION_WRITE_API_KEY", "BLACKBOOK_WRITEBACK_BOT_IDS"] as const;
+const ENV = ["VERCEL_ENV", "NOTION_API_KEY", "BLACKBOOK_OWNER_PASSWORD", "BLACKBOOK_ALLOW_HTTP_LOOPBACK", "BLACKBOOK_REPO_ROOT", "BLACKBOOK_WRITEBACK", "BLACKBOOK_WRITEBACK_IDS", "NOTION_WRITE_API_KEY", "BLACKBOOK_WRITEBACK_BOT_IDS"] as const;
 
 /** Lists fake bot ids as the committed contract list for one run. */
 async function withCommitted(ids: string[], run: () => Promise<void> | void) {
@@ -61,11 +61,34 @@ test("canReview is true only for an admin session", () => {
   assert.equal(canReview({ user: "x", role: "viewer" } as never), false);
 });
 
-test("the kill switch: off unless exactly dry or 1, and 1 needs the write key and a pilot list", async () => {
+test("the kill switch: off unless exactly dry or 1, and 1 needs a write key; the pilot list is optional", async () => {
   for (const flag of [undefined, "", "0", "true", "yes", "DRY"]) await withEnv(flag === undefined ? {} : { BLACKBOOK_WRITEBACK: flag, NOTION_WRITE_API_KEY: "k", BLACKBOOK_WRITEBACK_IDS: ID(1) }, () => assert.equal(writebackConfig().mode, "off", String(flag)));
   await withEnv({ BLACKBOOK_WRITEBACK: "dry" }, () => assert.deepEqual(writebackConfig(), { mode: "dry", pilot: null }));
-  await withEnv({ BLACKBOOK_WRITEBACK: "1", BLACKBOOK_WRITEBACK_IDS: ID(1) }, () => assert.equal(writebackConfig().mode, "off")); // no key
-  await withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "k" }, () => assert.equal(writebackConfig().mode, "off")); // empty list never means everything
+  await withEnv({ BLACKBOOK_WRITEBACK: "1", BLACKBOOK_WRITEBACK_IDS: ID(1) }, () => assert.equal(writebackConfig().mode, "off")); // no key at all
+  // no pilot list (unset or empty): every Needs Review entry may be written
+  for (const ids of [undefined, "", " , "]) {
+    await withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "k", ...(ids === undefined ? {} : { BLACKBOOK_WRITEBACK_IDS: ids }) }, () => {
+      const config = writebackConfig();
+      assert.deepEqual(config, { mode: "on", pilot: null });
+      assert.equal(pilotAllows(config, ID(1)), true);
+      assert.equal(pilotAllows(config, ID(9)), true);
+    });
+  }
+  // the write key falls back to the shared NOTION_API_KEY, and NOTION_WRITE_API_KEY wins when both are set
+  await withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_API_KEY: "shared" }, () => {
+    assert.equal(writebackConfig().mode, "on");
+    assert.equal(writeKey(), "shared");
+  });
+  await withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_API_KEY: "shared", NOTION_WRITE_API_KEY: "own" }, () => assert.equal(writeKey(), "own"));
+  // previews share the key but never write: 1 behaves as dry, flagged for the banner; Production and non-Vercel go live
+  for (const vercel of ["preview", "development"]) {
+    await withEnv({ VERCEL_ENV: vercel, BLACKBOOK_WRITEBACK: "1", NOTION_API_KEY: "shared", BLACKBOOK_WRITEBACK_IDS: ID(1) }, () => {
+      const config = writebackConfig();
+      assert.deepEqual(config, { mode: "dry", pilot: null, preview: true }, vercel);
+      assert.equal(pilotAllows(config, ID(1)), true); // dry plans, never writes
+    });
+  }
+  await withEnv({ VERCEL_ENV: "production", BLACKBOOK_WRITEBACK: "1", NOTION_API_KEY: "shared" }, () => assert.equal(writebackConfig().mode, "on"));
   await withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "k", BLACKBOOK_WRITEBACK_IDS: ` ${ID(1).toUpperCase()}, ${ID(2).replace(/-/g, "")} ` }, () => {
     const config = writebackConfig();
     assert.equal(config.mode, "on");
@@ -199,20 +222,46 @@ test("live mode is refused unless the write key's own bot id is in the committed
   // an env var can never stand in for the committed list: empty committed list + env = refused
   await withCommitted([], () => withEnv({ ...live, BLACKBOOK_WRITEBACK_BOT_IDS: BOT }, async () => assert.equal((await resolveWriteback(bot(BOT))).mode, "off")));
   // setup: key set, id not listed: the owner-only mode route hands back the bot id (never the key)
-  await withCommitted([], () => withEnv({ NOTION_WRITE_API_KEY: "secret-write-key" }, async () => {
+  await withCommitted([], () => withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "secret-write-key" }, async () => {
     setWritebackDepsForTest(createFakeNotion([makePage(ID(1))]).deps);
     const text = JSON.stringify(await (await modeRoute(get("/api/review/mode"))).json());
     assert.deepEqual(JSON.parse(text), { mode: "off", reason: "write bot not listed", writeBotId: BOT });
     assert.ok(!text.includes("secret-write-key"));
   }));
   // once listed, the id is no longer offered
-  await withCommitted([BOT], () => withEnv({ NOTION_WRITE_API_KEY: "k" }, async () => {
+  await withCommitted([BOT], () => withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "k" }, async () => {
     setWritebackDepsForTest(createFakeNotion([makePage(ID(1))]).deps);
-    assert.deepEqual(await (await modeRoute(get("/api/review/mode"))).json(), { mode: "off", pilotCount: 0 });
+    assert.deepEqual(await (await modeRoute(get("/api/review/mode"))).json(), { mode: "on", pilotCount: 0, all: true });
   }));
   // dry and off never ask Notion who the bot is
   asked = 0;
   await withEnv({ BLACKBOOK_WRITEBACK: "dry" }, async () => assert.equal((await resolveWriteback(bot(BOT))).mode, "dry"));
   await withEnv({}, async () => assert.equal((await resolveWriteback(bot(BOT))).mode, "off"));
   assert.equal(asked, 0);
+});
+
+test("no pilot list: every Needs Review entry is written, and the mode route says so", async () => {
+  await withCommitted([BOT], () => withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "k" }, async () => {
+    const fake = createFakeNotion([makePage(ID(1)), makePage(ID(2))]);
+    setWritebackDepsForTest(fake.deps);
+    for (const n of [1, 2]) {
+      const response = await decisionRoute(post("/api/review/decision", body(n, n)));
+      assert.equal(response.status, 200);
+      assert.equal(((await response.json()) as { state: string }).state, "saved");
+    }
+    assert.ok(fake.writes().length > 0);
+    assert.deepEqual(await (await modeRoute(get("/api/review/mode"))).json(), { mode: "on", pilotCount: 0, all: true });
+  }));
+});
+
+test("a Vercel preview with BLACKBOOK_WRITEBACK=1 plans but never writes, and the mode route flags it", async () => {
+  await withCommitted([BOT], () => withEnv({ VERCEL_ENV: "preview", BLACKBOOK_WRITEBACK: "1", NOTION_API_KEY: "shared-key" }, async () => {
+    const fake = createFakeNotion([makePage(ID(1))]);
+    setWritebackDepsForTest(fake.deps);
+    const response = await decisionRoute(post("/api/review/decision", body(1, 1)));
+    assert.equal(((await response.json()) as { state: string }).state, "dry");
+    assert.equal(fake.writes().length, 0);
+    assert.deepEqual(await (await modeRoute(get("/api/review/mode"))).json(), { mode: "dry", pilotCount: 0, preview: true });
+    assert.equal((await resolveWriteback(async () => BOT)).mode, "dry");
+  }));
 });

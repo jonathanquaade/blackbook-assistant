@@ -1,10 +1,10 @@
-import { liveSetting } from "./config";
+import { writeKey } from "./access";
 import { databaseId } from "./notion";
 
 /**
  * The ONLY module that writes to Notion from the web app (SPEC stage 3, owner-only Review writeback).
- * notion.ts stays read-only and a test scans for it. This uses a separate integration key,
- * NOTION_WRITE_API_KEY, which exists in the Production environment only (never Preview). Verbs: PATCH a
+ * notion.ts stays read-only and a test scans for it. The key is NOTION_WRITE_API_KEY if set, else the shared
+ * NOTION_API_KEY (access.ts writeKey); previews never reach here because access.ts keeps them dry. Verbs: PATCH a
  * page, list and create page comments (the decision log), and read the bot's own user id. Nothing else.
  * A PATCH is never retried blindly: after a timeout or 5xx the caller reads the page back first.
  */
@@ -19,7 +19,7 @@ export class NotionWriteError extends Error {
 
 let last = 0;
 async function call<T>(pathname: string, method: "GET" | "POST" | "PATCH", body?: unknown): Promise<T> {
-  const token = liveSetting("NOTION_WRITE_API_KEY");
+  const token = writeKey();
   if (!token) throw new NotionWriteError(0, "write key not set");
   for (let attempt = 0; ; attempt++) {
     const wait = last + MIN_GAP_MS - Date.now();

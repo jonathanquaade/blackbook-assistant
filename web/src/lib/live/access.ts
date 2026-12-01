@@ -29,28 +29,46 @@ export async function requireReviewer(headers: Headers): Promise<{ denied: NextR
 export type WritebackMode = "off" | "dry" | "on";
 export interface WritebackConfig {
   mode: WritebackMode;
-  /** Page ids allowed in "on" mode (the pilot list), normalised. Null outside "on". */
+  /** Page ids allowed in "on" mode (the optional pilot list), normalised. Null means no restriction (all Needs Review entries) in "on", and is always null outside "on". */
   pilot: string[] | null;
+  /** True when BLACKBOOK_WRITEBACK=1 was set on a Vercel preview, which can never write, so it behaves as dry. */
+  preview?: boolean;
 }
 
 export const normaliseId = (id: string) => id.replace(/-/g, "").toLowerCase();
 
 /**
+ * The write key: NOTION_WRITE_API_KEY if set, otherwise the shared NOTION_API_KEY (Jonathan, 2026-12-01: one
+ * integration, minimum setup). Only this file and notion-write.ts may read keys for writing; a test scans for it.
+ * Trade-off: Keeper and agents share this integration, so the decision-log author check alone cannot prove a
+ * comment came from the Review button (see README, "Shared integration").
+ */
+export const writeKey = () => liveSetting("NOTION_WRITE_API_KEY")?.trim() || liveSetting("NOTION_API_KEY")?.trim() || undefined;
+
+/** Live writes happen only on Vercel Production, or off Vercel entirely (local runs and tests). Previews share the key and must never write. */
+const mayGoLive = () => {
+  const env = process.env.VERCEL_ENV;
+  return !env || env === "production";
+};
+
+/**
  * The kill switch. BLACKBOOK_WRITEBACK unset or anything but "dry" or "1" is off. "dry" computes and
- * returns the planned diff and never writes. "1" writes, and only when NOTION_WRITE_API_KEY is set and
- * BLACKBOOK_WRITEBACK_IDS lists at least one page id; an empty list never means "everything".
+ * returns the planned diff and never writes. "1" writes, and only when a write key exists and this is Vercel
+ * Production (or not Vercel); on a preview "1" behaves as "dry". BLACKBOOK_WRITEBACK_IDS is an optional pilot
+ * list: non-empty restricts writes to those page ids, unset or empty allows every Needs Review entry.
  */
 export function writebackConfig(): WritebackConfig {
   const flag = liveSetting("BLACKBOOK_WRITEBACK")?.trim();
   if (flag === "dry") return { mode: "dry", pilot: null };
   if (flag !== "1") return { mode: "off", pilot: null };
+  if (!mayGoLive()) return { mode: "dry", pilot: null, preview: true };
+  if (!writeKey()) return { mode: "off", pilot: null };
   const ids = (liveSetting("BLACKBOOK_WRITEBACK_IDS") ?? "").split(",").map((id) => normaliseId(id.trim())).filter(Boolean);
-  if (!liveSetting("NOTION_WRITE_API_KEY") || ids.length === 0) return { mode: "off", pilot: null };
-  return { mode: "on", pilot: ids };
+  return { mode: "on", pilot: ids.length ? ids : null };
 }
 
 export const pilotAllows = (config: WritebackConfig, pageId: string) =>
-  config.mode === "dry" || Boolean(config.pilot?.includes(normaliseId(pageId)));
+  config.mode === "dry" || (config.mode === "on" && (config.pilot === null || config.pilot.includes(normaliseId(pageId))));
 
 /**
  * The web trusts ONLY the committed writeback_bot_ids (blackbook/writeback-contract.json, mirrored in
@@ -79,7 +97,7 @@ export async function resolveWriteback(botId: () => Promise<string>, committed: 
 
 /** Setup help: the write key's bot id when a write key is set but that id is not in the committed list, else null. */
 export async function unlistedWriteBot(botId: () => Promise<string>, committed: readonly string[] = WRITEBACK_BOT_IDS): Promise<string | null> {
-  if (!liveSetting("NOTION_WRITE_API_KEY")) return null;
+  if (!writeKey()) return null;
   try {
     const id = await botId();
     return allowedBotIds(committed).includes(normaliseId(id)) ? null : id;

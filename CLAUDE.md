@@ -36,7 +36,8 @@ are historical (its principles and browser guardrails remain binding).
    words, dated (`Jonathan YYYY-MM-DD (Blackbook): ...`), append-only, written once
    per text, and never removed by Undo. Only the owner-only web path does this;
    agents still never author Notes.
-4. **Quality bar ("Never Settle"):** high quality over speed, but move fast once
+4. **Agents never create Notion comments**; decision-log comments come only from the owner's Review button.
+5. **Quality bar ("Never Settle"):** high quality over speed, but move fast once
    sure; if a requirement seems dumb, question it instead of implementing it.
 
 ## The team (Jonathan, 2026-11-22; supersedes the 2026-06-15 three-agent split)

@@ -60,6 +60,11 @@ AGENT_FIELDS = {'Entry Status', 'Open Questions', 'AI Notes'}
 
 def api(path, body=None, method=None):
     method = method or ('PATCH' if body is not None else 'GET')
+    # CONTRACT (Jonathan, 2026-12-01): agents never create Notion comments. The web Review and Keeper share one
+    # Notion integration, and ingest-decisions trusts comments by that integration's bot id, so a comment made
+    # here would be indistinguishable from a decision-log comment from the owner's Review button.
+    if method.upper() == 'POST' and path.split('?')[0].strip('/') == 'comments':
+        sys.exit('CONTRACT: agents never create Notion comments; decision-log comments come only from the owner\'s Review button.')
     data = json.dumps(body).encode() if body is not None else None
     headers = dict(H, **{'Content-Type': 'application/json'})
     for attempt in range(5):
