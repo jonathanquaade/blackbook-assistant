@@ -337,7 +337,7 @@ test("responses never carry Notes, before-values, Day Rate or Email", async () =
   ]) {
     const text = JSON.stringify(out.body);
     for (const leak of ["PRIVATE NOTE", "Secret relationship", "private@example.com", "day rate", "Rating?", "Needs Review"]) assert.ok(!text.includes(leak), `${leak} leaked`);
-    assert.deepEqual(Object.keys(out.body).sort(), ["decisionId", "state", "wrote"]);
+    assert.deepEqual(Object.keys(out.body).sort(), ["decisionId", "pageEdited", "savedAtMs", "state", "wrote"]);
   }
 });
 
@@ -711,4 +711,18 @@ test("review 4748217063: linkHref returns the absolute canonical href, so a one-
   assert.equal(linkHref("https:/portfolio.example/work"), "https://portfolio.example/work");
   assert.equal(linkHref("brycecarson.com"), "https://brycecarson.com/");
   assert.equal(linkHref("javascript:alert(1)"), null);
+});
+
+// Devin 4753198272: the saved answer carries the server marker the browser needs to tell a new review cycle from a stale snapshot.
+test("a saved decision returns the page's read-back last_edited_time and the server clock after it", async () => {
+  const { fake, deps } = setup();
+  const out = await applyDecision(deps, input(), "on");
+  assert.equal(out.body.state, "saved");
+  if (out.body.state !== "saved") return;
+  assert.equal(out.body.pageEdited, fake.page(ID(1)).last_edited_time);
+  assert.equal(out.body.savedAtMs, deps.now().getTime());
+  // a retry of the same decision answers saved with the same kind of marker
+  const again = await applyDecision(deps, input(), "on");
+  assert.equal(again.body.state, "saved");
+  if (again.body.state === "saved") assert.equal(again.body.pageEdited, fake.page(ID(1)).last_edited_time);
 });

@@ -21,6 +21,9 @@ export interface Decision {
   syncNote?: string;
   /** When the server confirmed the save (browser clock); a later edit of the page can mean a new review cycle. Older decisions fall back to `at`. */
   savedAt?: string;
+  /** Server marker from the save: the page's last_edited_time read back after the write, and the server clock (ms) right after that read. */
+  savedEdited?: string;
+  savedServerAt?: number;
   /** The Open Questions text he was looking at, so the server can tell if it changed since. */
   seen?: string;
   /** The value each edited field had on the card the edits were made from; the server refuses the edit if Notion moved on. */
@@ -228,36 +231,60 @@ export function markSent(state: QueueState, entryId: string, seen: string, send:
 }
 
 /** Records the server's answer for a decision, only if it is still the decision that was sent. */
-export function markSync(state: QueueState, entryId: string, decisionId: string, sync: SyncState | undefined, syncNote?: string): QueueState {
+export function markSync(state: QueueState, entryId: string, decisionId: string, sync: SyncState | undefined, syncNote?: string, marker?: { pageEdited?: string; savedAtMs?: number }): QueueState {
   const current = state.decisions[entryId];
   if (!current || current.id !== decisionId) return state;
-  const { sync: _sync, syncNote: _note, ...rest } = current;
+  const { sync: _sync, syncNote: _note, savedEdited: _edited, savedServerAt: _server, ...rest } = current;
+  void _edited;
+  void _server;
   void _sync;
   void _note;
   const savedAt = sync === "saved" ? new Date().toISOString() : undefined;
-  return { ...state, decisions: { ...state.decisions, [entryId]: { ...rest, ...(sync ? { sync } : {}), ...(syncNote ? { syncNote } : {}), ...(savedAt ? { savedAt } : {}) } } };
+  return { ...state, decisions: { ...state.decisions, [entryId]: { ...rest, ...(sync ? { sync } : {}), ...(syncNote ? { syncNote } : {}), ...(savedAt ? { savedAt } : {}), ...(sync === "saved" && marker?.pageEdited ? { savedEdited: marker.pageEdited } : {}), ...(sync === "saved" && typeof marker?.savedAtMs === "number" ? { savedServerAt: marker.savedAtMs } : {}) } } };
 }
+
+/** Allowance for the server clocks of two instances differing when comparing a read start to a save. */
+export const CYCLE_SKEW_MS = 5000;
 
 /**
  * A saved decision belongs to one review cycle. "Request changes" sends the entry to Revisit; an agent reworks it and
  * returns it to Needs Review, but the old decision would still lock it here (and Undo refuses, the page no longer
- * matches its snapshots). So when a FRESH server read lists the entry (the queue holds only Needs Review entries) and its
- * last-edited time is after the decision was saved, that is a new cycle: drop the local decision and its lock. Nothing
- * is undone and nothing is sent. Stale reads (not edited since the save) and unconfirmed decisions are left alone.
+ * matches its snapshots). So when a FRESH server read lists the entry (the queue holds only Needs Review entries) AND
+ * the server shows the page left the decided state, that is a new cycle: drop the decision, its lock and everything
+ * scoped to that cycle (answers, confirmations, edits, None marks, the know-them draft: they belong to questions that
+ * no longer exist, and resending them is refused). Nothing is undone and nothing is sent.
+ *
+ * "Left the decided state" is proved by the server, never by the browser clock (Notion's edit times have minute
+ * precision): the page's last_edited_time is newer than the one read back right after the save, OR the page was read
+ * live from Notion (`confirmedAt`) after the save was confirmed, which also catches a rework in the same minute.
+ * A stale queue snapshot has neither, so it never retires a decision. Decisions saved before the server marker existed
+ * fall back to comparing the page's edit time with the save time. Unconfirmed decisions are left alone.
  */
-export function retireFinishedCycles(state: QueueState, fresh: { id: string; lastEdited: string }[]): QueueState {
+export function retireFinishedCycles(state: QueueState, fresh: { id: string; lastEdited: string; confirmedAt?: number }[]): QueueState {
   const retired = fresh.filter((entry) => {
     const decision = state.decisions[entry.id];
     if (decision?.sync !== "saved") return false;
     const edited = Date.parse(entry.lastEdited);
+    const marker = decision.savedEdited ? Date.parse(decision.savedEdited) : NaN;
+    if (Number.isFinite(marker)) {
+      if (Number.isFinite(edited) && edited > marker) return true;
+      return typeof decision.savedServerAt === "number" && typeof entry.confirmedAt === "number" && entry.confirmedAt > decision.savedServerAt + CYCLE_SKEW_MS;
+    }
     const saved = Date.parse(decision.savedAt ?? decision.at);
     return Number.isFinite(edited) && Number.isFinite(saved) && edited > saved;
   });
   if (retired.length === 0) return state;
   const gone = new Set(retired.map((entry) => entry.id));
-  const decisions = { ...state.decisions };
-  for (const id of gone) delete decisions[id];
-  return { ...state, decisions, history: state.history.filter((id) => !gone.has(id)) };
+  const without = <T,>(table: Record<string, T>) => Object.fromEntries(Object.entries(table).filter(([id]) => !gone.has(id)));
+  return {
+    ...state,
+    decisions: without(state.decisions),
+    answers: without(state.answers),
+    confirmed: without(state.confirmed),
+    know: without(state.know),
+    edits: without(state.edits),
+    history: state.history.filter((id) => !gone.has(id)),
+  };
 }
 
 /** Decisions still waiting for Notion to confirm (pending or failed), oldest first. */

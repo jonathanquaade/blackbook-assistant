@@ -7,7 +7,8 @@ import { editPayload, entryValue, linkHref, mergeEdits, type EditField, type Edi
 import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, confirmSeen, fieldHasValue, noneFields, noneKey, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
-import { advance, countsAsDecided, decide, decisionLocked, decisionPayload, lockedNotice, isKnowQuestion, markSent, markSync, parseQueue, problemIds, retireFinishedCycles, saveEdits, undo, undoDecision, WOULD_SET, type Action, type Decision, type QueueState, type SyncState } from "@/lib/review-queue";
+import { advance, countsAsDecided, decide, decisionLocked, decisionPayload, lockedNotice, isKnowQuestion, markSent, markSync, parseQueue, problemIds, retireFinishedCycles, saveEdits, undo, undoDecision, WOULD_SET, type Action, type Decision, type SyncState } from "@/lib/review-queue";
+import { createQueueStore } from "@/lib/queue-store";
 import { setLiveReviewCount } from "@/lib/review-count";
 import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
@@ -83,38 +84,28 @@ function SyncLine({ name, decision, inflight, onRetry, onReview }: { name?: stri
   );
 }
 
-/** Local decisions only: browser storage, never sent anywhere. */
-const listeners = new Set<() => void>();
-const readRaw = (): string => {
-  try {
-    return localStorage.getItem(KEY) ?? "";
-  } catch {
-    return "";
-  }
-};
-let memory: string | null = null;
-const peek = () => parseQueue(memory ?? readRaw());
+/** Local decisions only: browser storage, never sent anywhere. Shared by tabs through createQueueStore. */
+const queueStore = createQueueStore(() => (typeof localStorage === "undefined" ? null : localStorage), KEY);
+const peek = queueStore.peek;
 function useQueue() {
   const raw = useSyncExternalStore(
     (notify) => {
-      listeners.add(notify);
-      return () => void listeners.delete(notify);
+      const stop = queueStore.subscribe(notify);
+      // Another tab wrote the queue: re-read it.
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === null || event.key === KEY) queueStore.notify();
+      };
+      window.addEventListener("storage", onStorage);
+      return () => {
+        stop();
+        window.removeEventListener("storage", onStorage);
+      };
     },
-    () => memory ?? readRaw(),
+    queueStore.raw,
     () => "",
   );
   const state = useMemo(() => parseQueue(raw), [raw]);
-  const update = useCallback((change: (current: QueueState) => QueueState) => {
-    const next = JSON.stringify(change(peek()));
-    memory = next;
-    try {
-      localStorage.setItem(KEY, next);
-    } catch {
-      // Storage unavailable: decisions live for this tab only.
-    }
-    listeners.forEach((notify) => notify());
-  }, []);
-  return { state, update };
+  return { state, update: queueStore.update };
 }
 
 const mediaUrl = (id: string, file: string) => `/api/review-media?page=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`;
@@ -158,14 +149,14 @@ export function LiveReview() {
     async (entryId: string) => {
       const payload = decisionPayload(peek(), entryId);
       if (!payload) return;
-      const mark = (sync: SyncState | undefined, note?: string) => update((current) => markSync(current, entryId, payload.decisionId, sync, note));
+      const mark = (sync: SyncState | undefined, note?: string, marker?: { pageEdited?: string; savedAtMs?: number }) => update((current) => markSync(current, entryId, payload.decisionId, sync, note, marker));
       setInflight((current) => [...current.filter((id) => id !== entryId), entryId]);
       if (mode.mode === "on") mark("pending");
       try {
         const response = await fetch("/api/review/decision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(35_000) });
-        const data = (await response.json().catch(() => ({}))) as { state?: string; reason?: string; error?: string; plan?: DryPlan };
+        const data = (await response.json().catch(() => ({}))) as { state?: string; reason?: string; error?: string; plan?: DryPlan; pageEdited?: string; savedAtMs?: number };
         // Anything that is not a confirmed save ends as Failed (retry) or Conflict, never as endless pending.
-        if (data.state === "saved") mark("saved");
+        if (data.state === "saved") mark("saved", undefined, { pageEdited: data.pageEdited, savedAtMs: data.savedAtMs });
         else if (data.state === "dry" && data.plan) {
           setPlans((current) => ({ ...current, [entryId]: data.plan as DryPlan }));
           mark(undefined);

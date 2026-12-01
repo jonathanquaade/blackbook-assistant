@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { projectReviewEntry } from "./live/review";
+import { makePage } from "./writeback-fake";
+import { createQueueStore, type QueueStorage } from "./queue-store";
 import { NotionWriteError, writeNotion } from "./live/notion-write";
-import { approvePrompt } from "./review-approve";
-import { answerQuestion, decide, decisionLocked, parseQueue, retireFinishedCycles, lockedNotice, decisionPayload, emptyQueue, markSent, markSync, saveEdits, setKnow, unsyncedIds, undo, confirmField } from "./review-queue";
+import { approveAttempt, approvePrompt } from "./review-approve";
+import { CYCLE_SKEW_MS, answerQuestion, decide, decisionLocked, parseQueue, retireFinishedCycles, lockedNotice, answerRecords, decisionPayload, emptyQueue, markSent, markSync, saveEdits, setKnow, unsyncedIds, undo, confirmField } from "./review-queue";
 
 const UUID = /^[0-9a-f-]{36}$/;
 
@@ -184,4 +187,94 @@ test("a saved change request is retired when the entry comes back to Needs Revie
     const held = markSync(decided, "e1", decided.decisions.e1.id!, sync);
     assert.equal(retireFinishedCycles(held, [entry("e1", "2099-01-01T00:00:00.000Z")]), held, sync);
   }
+});
+
+const fakeSavedApproval = () => {
+  // answers "Rating?" (question 0), a confirmation, an edit, a None mark and the know-them text, then approves
+  let state = answerQuestion(emptyQueue, "e1", 0, "Rating?", "5", { field: "Rating", value: "5" }, "2026-12-01T10:00:00.000Z", ["LinkedIn"]);
+  state = confirmField(state, "e1", "Country", null, "UK", true);
+  state = setKnow(state, "e1", "Met at a talk");
+  state = decide(state, "e1", "approve", "", "2026-12-01T10:00:00.000Z");
+  state = markSent(state, "e1", "1. Rating?", true, {});
+  return markSync(state, "e1", state.decisions.e1.id!, "saved", undefined, { pageEdited: "2026-12-01T10:00:00.000Z", savedAtMs: 1_000_000 });
+};
+
+// Devin 4753197787: the retired cycle's answers must not be resent against the next cycle's question list.
+test("retiring a saved approval also clears its answers, confirmations, edits, None marks and know-them draft", () => {
+  const saved = fakeSavedApproval();
+  assert.equal(answerRecords(saved, "e1").length, 2);
+  const back = retireFinishedCycles(saved, [{ id: "e1", lastEdited: "2099-01-01T00:00:00.000Z" }]);
+  assert.equal(back.decisions.e1, undefined);
+  for (const table of [back.answers, back.confirmed, back.know, back.edits]) assert.equal(table.e1, undefined);
+  // the next cycle: a different question list, approved again. Nothing from the old cycle rides along.
+  const next = decide(parseQueue(JSON.stringify(back)), "e1", "approve", "", "2026-12-03T10:00:00.000Z");
+  const payload = decisionPayload(markSent(next, "e1", "1. Website?", true, {}), "e1")!;
+  assert.deepEqual(payload.answers, []);
+  assert.deepEqual(payload.confirmations, []);
+  assert.deepEqual(payload.edits, {});
+  assert.equal(payload.know, "");
+  // an approve prompt for the new list still asks question 0 (it is not hidden by the old answer)
+  const attempt = approveAttempt([], { ...projectReviewEntry(makePage("00000000-0000-4000-8000-000000000001"), { verdict: null, manifest: [] }).entry, openQuestions: "1. Website?" }, back.edits.e1, { answers: back.answers.e1 });
+  assert.equal(attempt.kind, "prompt");
+  // other entries are untouched
+  const other = answerQuestion(saved, "e2", 0, "Q", "a");
+  assert.ok(retireFinishedCycles(other, [{ id: "e1", lastEdited: "2099-01-01T00:00:00.000Z" }]).answers.e2);
+});
+
+// Devin 4753198272: Notion edit times have minute precision, so the server marker decides, not the browser clock.
+test("a same-minute rework retires the lock, but a stale snapshot never does", () => {
+  const saved = fakeSavedApproval(); // saved at server 1_000_000, page edited 10:00 (minute precision)
+  const sameMinute = "2026-12-01T10:00:00.000Z";
+  // a stale queue snapshot: same or older edit time, not read live after the save (or read only just after it)
+  assert.equal(retireFinishedCycles(saved, [{ id: "e1", lastEdited: sameMinute }]), saved);
+  assert.equal(retireFinishedCycles(saved, [{ id: "e1", lastEdited: sameMinute, confirmedAt: 999_000 }]), saved);
+  assert.equal(retireFinishedCycles(saved, [{ id: "e1", lastEdited: sameMinute, confirmedAt: 1_000_000 + CYCLE_SKEW_MS }]), saved);
+  assert.equal(retireFinishedCycles(saved, [{ id: "e1", lastEdited: "2026-12-01T09:59:00.000Z", confirmedAt: 900_000 }]), saved);
+  // read live from Notion after the save and listed in Needs Review: it left the decided state and came back
+  assert.equal(retireFinishedCycles(saved, [{ id: "e1", lastEdited: sameMinute, confirmedAt: 1_000_000 + CYCLE_SKEW_MS + 1 }]).decisions.e1, undefined);
+  // a later edit time retires it too, with no live read
+  assert.equal(retireFinishedCycles(saved, [{ id: "e1", lastEdited: "2026-12-01T10:01:00.000Z" }]).decisions.e1, undefined);
+  // never for a decision Notion may not hold, whatever the marker says
+  const pending = markSync(decide(emptyQueue, "e1", "approve", ""), "e1", "x", "pending");
+  assert.equal(retireFinishedCycles(pending, [{ id: "e1", lastEdited: "2099-01-01T00:00:00.000Z", confirmedAt: 9e12 }]), pending);
+});
+
+const sharedStorage = () => {
+  const data = new Map<string, string>();
+  const storage: QueueStorage = { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => void data.set(key, value) };
+  return { data, storage };
+};
+
+// Devin 4753198028: two tabs share one localStorage queue; a tab must never write its older copy over the other's.
+test("two tabs: each write reconciles against the latest stored queue, and a no-op page load writes nothing", () => {
+  const { data, storage } = sharedStorage();
+  const tabA = createQueueStore(() => storage, "k");
+  const tabB = createQueueStore(() => storage, "k");
+  tabA.update((q) => saveEdits(q, "e1", { Rating: "4" })); // tab A has seen the queue
+  tabB.update((q) => decide(q, "e2", "approve", "", "2026-12-01T10:00:00.000Z")); // tab B decides
+  // tab A loads another page: nothing retires, so it returns its input and must not persist
+  const before = data.get("k");
+  let notified = 0;
+  tabA.subscribe(() => notified++);
+  tabA.update((q) => retireFinishedCycles(q, [{ id: "e3", lastEdited: "2099-01-01T00:00:00.000Z" }]));
+  assert.equal(data.get("k"), before);
+  assert.equal(notified, 0, "a no-op does not notify either");
+  assert.ok(tabA.peek().decisions.e2, "tab A sees tab B's decision");
+  // tab A then changes something else: it builds on the latest value, so B's decision survives
+  tabA.update((q) => saveEdits(q, "e3", { Rating: "5" }));
+  const stored = parseQueue(data.get("k") ?? "");
+  assert.ok(stored.decisions.e2);
+  assert.deepEqual(stored.edits, { e1: { Rating: "4" }, e3: { Rating: "5" } });
+  // and B's next write keeps A's edits
+  tabB.update((q) => saveEdits(q, "e4", { Rating: "3" }));
+  assert.deepEqual(Object.keys(parseQueue(data.get("k") ?? "").edits).sort(), ["e1", "e3", "e4"]);
+});
+
+test("with storage unavailable the queue lives in memory for the tab", () => {
+  const broken: QueueStorage = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+  const tab = createQueueStore(() => broken, "k");
+  tab.update((q) => saveEdits(q, "e1", { Rating: "4" }));
+  tab.update((q) => saveEdits(q, "e2", { Rating: "5" }));
+  assert.deepEqual(Object.keys(tab.peek().edits), ["e1", "e2"]);
+  assert.deepEqual(Object.keys(createQueueStore(() => null, "k").peek().edits), []);
 });

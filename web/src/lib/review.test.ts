@@ -175,3 +175,11 @@ test("a page that left Needs Review inside the cache window is not signed", asyn
   const fresh = createReviewStore({ load: async () => [page(1)], retrieve: async () => live, employerName: async () => null, sidecar: () => side() });
   assert.equal(await fresh.signedUrl(ID(1), "a.jpg"), null);
 });
+
+test("a served entry carries when the server read it live from Notion, so the browser can tell a stale snapshot", async () => {
+  const t = 7_000_000;
+  const pages = [page(1)];
+  const store = createReviewStore({ load: async () => pages, retrieve: async (id) => pages.find((p) => p.id === id)!, employerName: async () => null, sidecar: () => side(), now: () => t });
+  const served = await store.page(0, 5);
+  assert.equal(served.entries[0].confirmedAt, t);
+});

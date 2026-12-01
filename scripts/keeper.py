@@ -959,7 +959,12 @@ def cmd_ingest_decisions(page=None, since_hours=48, dry_run=False, fixture=None)
             since = (datetime.now(timezone.utc) - timedelta(hours=since_hours)).strftime('%Y-%m-%dT%H:%M:%SZ')
             rows = query_all({'timestamp': 'last_edited_time', 'last_edited_time': {'on_or_after': since}})
         for r in rows:
-            total += len(ingest_page(r['id'], list_comments(r['id']), entry_dict(r), bots, dry_run))
+            # The query is DISCOVERY only. Comments are read first, then the page again, so an Undo that landed after
+            # the batch read is mirrored from the restored values, not the stale ones (the ledger marks an undo done
+            # for good, so a stale mirror would never be corrected). Same order as auto_ingest (Devin, 2026-12-01).
+            comments = list_comments(r['id'])
+            live = entry_dict(api(f"pages/{r['id']}"))
+            total += len(ingest_page(r['id'], comments, live, bots, dry_run))
             time.sleep(0.35)
     print(f'ingest-decisions: {total} actions{" (dry run, nothing written)" if dry_run else ""}')
 

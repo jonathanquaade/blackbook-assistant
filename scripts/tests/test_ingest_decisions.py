@@ -241,6 +241,32 @@ class Chunking(unittest.TestCase):
         self.assertEqual(''.join(i['text']['content'] for i in items), 'a' * 1899 + '\U0001F600' + 'b' * 5)
 
 
+class ScanOrder(Base):
+    """Devin 4753198440: the hourly scan queries a batch of pages, then loads comments page by page. An Undo that lands in
+    between must not be mirrored from the older snapshot, because the ledger then marks the undo done for good."""
+    def test_scan_rereads_the_page_after_its_comments_before_marking_an_undo(self):
+        old = {'Rating': '5', 'Entry Status': 'Verified'}  # the discovery snapshot, before the Undo
+        restored = {'Entry Status': 'Needs Review'}  # a cleared Rating is absent
+        undo = {'v': 1, 'kind': 'undo', 'decisionId': D1, 'entryId': PAGE, 'at': '2026-12-01T10:05:00.000Z'}
+        fresh = {'id': PAGE, 'properties': {}}
+        seen = []
+        def fake_ingest(page_id, comments, live, bots, dry_run=False):
+            seen.append(live)
+            return []
+        row = {'id': PAGE, 'properties': {}}
+        order = []
+        with mock.patch.object(keeper, 'trusted_bot_ids', return_value={BOT}), \
+             mock.patch.object(keeper, 'query_all', return_value=[row]), \
+             mock.patch.object(keeper, 'list_comments', side_effect=lambda pid: order.append('comments') or [comment(decision()), comment(undo)]), \
+             mock.patch.object(keeper, 'api', side_effect=lambda path, *a, **k: order.append('page') or fresh), \
+             mock.patch.object(keeper, 'entry_dict', side_effect=lambda r: old if r is row else restored), \
+             mock.patch.object(keeper, 'ingest_page', side_effect=fake_ingest), \
+             mock.patch.object(keeper.time, 'sleep'), mock.patch('sys.stdout'):
+            keeper.cmd_ingest_decisions()
+        self.assertEqual(order, ['comments', 'page'])
+        self.assertEqual(seen, [restored], 'ingest saw the post-undo page, not the discovery snapshot')
+
+
 class Cli(Base):
     def run_cli(self, *args, bots=BOT):
         env = dict(os.environ, BLACKBOOK_WRITEBACK_BOT_IDS=bots, KEEPER_NO_MIRROR='1', KEEPER_REPO=self.tmp.name)

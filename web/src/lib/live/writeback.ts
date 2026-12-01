@@ -53,8 +53,22 @@ export interface WbDeps {
   invalidate?: (entryId: string) => void;
 }
 
+/**
+ * `pageEdited` is the page's last_edited_time as read back after the write and `savedAtMs` the server clock right after
+ * that read. They are the server-side marker of the decided state: the browser keeps them to tell a later return to
+ * Needs Review (a new cycle) from a stale queue snapshot, without comparing its own clock to Notion's.
+ */
+export interface SavedBody {
+  state: "saved";
+  decisionId: string;
+  wrote: string[];
+  pageEdited: string;
+  savedAtMs: number;
+}
+const savedBody = (deps: WbDeps, decisionId: string, wrote: string[], page: NotionPage): SavedBody => ({ state: "saved", decisionId, wrote, pageEdited: page.last_edited_time, savedAtMs: deps.now().getTime() });
+
 export type Outcome =
-  | { http: 200; body: { state: "saved"; decisionId: string; wrote: string[] } }
+  | { http: 200; body: SavedBody }
   | { http: 200; body: { state: "pending" | "failed"; decisionId: string; reason: string } }
   | { http: 200; body: { state: "dry"; decisionId: string; plan: DryPlan } }
   | { http: 409; body: { state: "conflict"; decisionId: string; reason: string } }
@@ -380,7 +394,7 @@ async function writeAndVerify(deps: WbDeps, record: DecisionRecord, page: Notion
   }
   deps.invalidate?.(record.entryId);
   // The read-back also proves the old Notes text is still an exact prefix of what is now there.
-  if (matches(record, live, schema, values, values === "after" ? notesLine : undefined)) return { http: 200, body: { state: "saved", decisionId: record.decisionId, wrote: wroteNames(record) } };
+  if (matches(record, live, schema, values, values === "after" ? notesLine : undefined)) return { http: 200, body: savedBody(deps, record.decisionId, wroteNames(record), live) };
   return { http: 200, body: { state: refused ? "failed" : "pending", decisionId: record.decisionId, reason: "Notion did not take the change" } };
 }
 
@@ -405,7 +419,7 @@ export async function applyDecision(deps: WbDeps, input: DecisionInput, mode: "o
         if (prior.notesAppend && (!priorLine || sha16(priorLine) !== prior.notesAppend.hash)) return { http: 409, body: { state: "conflict", decisionId: input.decisionId, reason: "The text of this decision changed. Review the entry again." } };
         if (matches(prior, page, schema, "after", priorLine)) {
           deps.invalidate?.(input.entryId);
-          return { http: 200, body: { state: "saved", decisionId: input.decisionId, wrote: wroteNames(prior) } };
+          return { http: 200, body: savedBody(deps, input.decisionId, wroteNames(prior), page) };
         }
         if (readValue(page, "Entry Status", "select") !== STATUS_FROM) return { http: 409, body: { state: "conflict", decisionId: input.decisionId, reason: "This entry is no longer in Needs Review." } };
         // Never reapply a logged write over values that changed in Notion since it was planned.
@@ -472,7 +486,7 @@ export async function applyUndo(deps: WbDeps, input: { decisionId: string; entry
           }
         }
         deps.invalidate?.(record.entryId);
-        return { http: 200, body: { state: "saved", decisionId: record.decisionId, wrote: Object.keys(record.before) } };
+        return { http: 200, body: savedBody(deps, record.decisionId, Object.keys(record.before), page) };
       };
       if (matches(record, page, schema, "before") && !matches(record, page, schema, "after")) return await logUndo();
       if (!matches(record, page, schema, "after")) return { http: 409, body: { state: "conflict", decisionId: record.decisionId, reason: "The entry changed in Notion since this decision." } };
