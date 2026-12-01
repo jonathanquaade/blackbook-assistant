@@ -792,6 +792,13 @@ def _prov_save(page_id, rec):
     with open(prov_path(page_id), 'w') as f:
         json.dump(rec, f, indent=2)
 
+def _notes_prov(rec, live, at, did):
+    """Provenance for a Notes append. Kept apart from the reversible snapshot on purpose (2026-12-01 review):
+    web Undo restores fields but never removes the signed Notes line, so rolling Notes provenance back with
+    them (or skipping it when the undo arrives in the same run) would leave a live line with no record."""
+    rec['fields']['Notes'] = {'value': live.get('Notes'), 'source_url': None, 'verified_at': at,
+                              'set_by': 'jonathan', 'decision_id': did}
+
 def ingest_page(page_id, comments, live, bots, dry_run=False):
     """Reconcile one page's decision log with provenance. `live` is the page as a plain dict
     ({property: value}). Returns a list of human-readable actions (also printed).
@@ -817,6 +824,7 @@ def ingest_page(page_id, comments, live, bots, dry_run=False):
         if did in undone:
             if known and not known.get('undone'):
                 for f, prior in known.get('prior', {}).items():
+                    if f == 'Notes': continue  # the signed line outlives Undo, so its provenance does too
                     if prior is None: rec['fields'].pop(f, None)
                     else: rec['fields'][f] = prior
                 rec['answers'] = [a for a in rec.get('answers', []) if a.get('decision_id') != did]
@@ -827,6 +835,13 @@ def ingest_page(page_id, comments, live, bots, dry_run=False):
                 ledger['decisions'][did] = {'undone': True, 'prior': {}, 'fields': []}
                 actions.append(f'undo {did}: never applied, recorded')
                 changed = True
+                if d.get('notesAppend') and notes_landed(d['notesAppend'], live.get('Notes')):
+                    # Undo never removes the Notes line, so the append still needs its provenance.
+                    at = d.get('at') or datetime.now().isoformat(timespec='seconds')
+                    _notes_prov(rec, live, at, did)
+                    ledger['decisions'][did]['fields'] = ['Notes']
+                    actions.append(f'undo {did}: Notes append is still in Notion, set_by jonathan on Notes')
+                    prov_dirty = True
             continue
         if known: continue
         at = d.get('at') or datetime.now().isoformat(timespec='seconds')
@@ -851,13 +866,11 @@ def ingest_page(page_id, comments, live, bots, dry_run=False):
             rec['fields'][f] = {'value': None, 'source_url': None, 'verified_at': at, 'set_by': 'jonathan',
                                 'confirmed_none': True, 'decision_id': did}
         if notes_in:
-            prior.setdefault('Notes', rec['fields'].get('Notes'))
-            rec['fields']['Notes'] = {'value': live.get('Notes'), 'source_url': None, 'verified_at': at,
-                                      'set_by': 'jonathan', 'decision_id': did}
+            _notes_prov(rec, live, at, did)  # deliberately not in `prior`: Undo never reverts a Notes append
         for a in d.get('answers') or []:
             rec.setdefault('answers', []).append({'question': a.get('question'), 'answer': a.get('answer'),
                                                   'field': a.get('field'), 'at': at, 'decision_id': did})
-        touched = sorted(prior)
+        touched = sorted(set(prior) | ({'Notes'} if notes_in else set()))
         ledger['decisions'][did] = {'at': at, 'action': d.get('action'), 'undone': False,
                                     'prior': prior, 'fields': touched}
         actions.append(f'decision {did} ({d.get("action")}): set_by jonathan on {touched}')

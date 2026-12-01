@@ -132,6 +132,38 @@ class Ingest(Base):
             with self.assertRaises(SystemExit):  # agents may not fill a link he said does not exist
                 keeper.guard(PAGE, {'LinkedIn': 'https://linkedin.com/in/x'})
 
+    def _notes_decision(self):
+        import hashlib
+        prior, line = 'Mine.', 'Jonathan 2026-12-01 (Blackbook): Met at Typo.'
+        notes = {'date': '2026-12-01', 'hash': hashlib.sha256(line.encode()).hexdigest()[:16],
+                 'before': {'hash': hashlib.sha256(prior.encode()).hexdigest()[:16], 'bytes': len(prior.encode())}}
+        return decision(notesAppend=notes), f'{prior}\n{line}'
+
+    def test_undo_after_ingest_keeps_the_notes_provenance_the_append_still_has(self):
+        # Web Undo never removes a Notes line, so provenance must not be rolled back with the reversible fields.
+        rec, notes_text = self._notes_decision()
+        undo = comment({'v': 1, 'kind': 'undo', 'decisionId': D1, 'entryId': PAGE, 'at': 'y'})
+        self.ingest([comment(rec)], dict(LIVE, Notes=notes_text))
+        self.assertEqual(self.prov()['fields']['Notes']['set_by'], 'jonathan')
+        undone_live = dict(LIVE, Rating=None, Familiarity="Don't know them", Notes=notes_text, **{'Entry Status': 'Needs Review', 'Status Last Verified': None})
+        self.ingest([comment(rec), undo], undone_live)
+        fields = self.prov()['fields']
+        self.assertEqual(fields['Notes']['set_by'], 'jonathan', 'the signed line is still in Notes')
+        self.assertEqual(fields['Notes']['decision_id'], D1)
+        self.assertNotIn('Rating', fields, 'the reversible fields are still restored')
+
+    def test_undo_seen_with_its_decision_still_records_the_notes_append(self):
+        rec, notes_text = self._notes_decision()
+        undo = comment({'v': 1, 'kind': 'undo', 'decisionId': D1, 'entryId': PAGE, 'at': 'y'})
+        undone_live = dict(LIVE, Rating=None, Familiarity="Don't know them", Notes=notes_text, **{'Entry Status': 'Needs Review', 'Status Last Verified': None})
+        self.ingest([comment(rec), undo], undone_live)
+        fields = self.prov()['fields']
+        self.assertEqual(fields['Notes']['set_by'], 'jonathan')
+        self.assertNotIn('Rating', fields, 'the undone decision applied nothing else')
+        self.assertTrue(keeper.read_ledger(PAGE)['decisions'][D1]['undone'])
+        self.ingest([comment(rec), undo], undone_live)  # and stays that way
+        self.assertEqual(self.prov()['fields']['Notes']['set_by'], 'jonathan')
+
     def test_notes_provenance_needs_the_prefix_to_hold(self):
         import hashlib
         prior = 'Mine.'
