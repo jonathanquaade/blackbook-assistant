@@ -5,7 +5,7 @@ import { makePage } from "./writeback-fake";
 import { createQueueStore, type QueueStorage } from "./queue-store";
 import { NotionWriteError, writeNotion } from "./live/notion-write";
 import { approveAttempt, approvePrompt } from "./review-approve";
-import { CYCLE_SKEW_MS, answerQuestion, decide, decisionLocked, parseQueue, retireFinishedCycles, lockedNotice, answerRecords, decisionPayload, emptyQueue, markSent, markSync, saveEdits, setKnow, unsyncedIds, undo, confirmField } from "./review-queue";
+import { undoCaptured, CYCLE_SKEW_MS, answerQuestion, decide, decisionLocked, parseQueue, retireFinishedCycles, lockedNotice, answerRecords, decisionPayload, emptyQueue, markSent, markSync, saveEdits, setKnow, unsyncedIds, undo, confirmField } from "./review-queue";
 
 const UUID = /^[0-9a-f-]{36}$/;
 
@@ -296,4 +296,28 @@ test("a write that storage refuses (quota) is kept in memory, not lost on the ne
   const stored = parseQueue(data.get("k") ?? "");
   assert.ok(stored.decisions.e1);
   assert.deepEqual(Object.keys(stored.edits).sort(), ["e2", "e3", "old"]);
+});
+
+// Devin 4753363785: an Undo's response must remove the entry it was started for, not whatever is last by then.
+test("an Undo that returns after another tab decided a different entry removes only the captured entry", () => {
+  const { storage } = sharedStorage();
+  const tabA = createQueueStore(() => storage, "k");
+  const tabB = createQueueStore(() => storage, "k");
+  tabA.update((q) => {
+    const sent = markSent(decide(q, "ada", "approve", "", "2026-12-01T10:00:00.000Z"), "ada", "", true, {});
+    return markSync(sent, "ada", sent.decisions.ada.id!, "saved");
+  });
+  const capturedId = "ada";
+  const capturedDecisionId = tabA.peek().decisions.ada.id; // tab A presses Undo here; the request is in flight
+  tabB.update((q) => decide(q, "ben", "approve", "", "2026-12-01T10:01:00.000Z")); // tab B decides Ben meanwhile
+  assert.equal(tabA.peek().history.at(-1), "ben", "Ben is now last, so undo() would pop the wrong entry");
+  tabA.update((q) => undoCaptured(q, capturedId, capturedDecisionId)); // the server answered saved
+  const after = tabA.peek();
+  assert.equal(after.decisions.ada, undefined);
+  assert.ok(after.decisions.ben, "Ben's decision survives");
+  assert.deepEqual(after.history, ["ben"]);
+  // a different decision now sits on the captured entry (decided again elsewhere): leave the queue alone
+  const again = decide(undoCaptured(after, "ada", capturedDecisionId), "ada", "reject", "");
+  assert.equal(undoCaptured(again, "ada", capturedDecisionId), again);
+  assert.equal(undoCaptured(emptyQueue, "ada", capturedDecisionId), emptyQueue);
 });

@@ -109,6 +109,17 @@ export function undo(state: QueueState): { state: QueueState; id: string | null 
   return { state: undoDecision(state, id), id };
 }
 
+/**
+ * Removes the decision an Undo was started for, after the server answered. By then the shared queue may have changed
+ * (another tab decided a different entry, so `history.at(-1)` is no longer the entry that was undone), so it removes
+ * the CAPTURED entry only, and only if that entry still holds the captured decision id. Otherwise nothing changes.
+ */
+export function undoCaptured(state: QueueState, id: string, decisionId: string | undefined): QueueState {
+  const current = state.decisions[id];
+  if (!current || current.id !== decisionId) return state;
+  return undoDecision(state, id);
+}
+
 /** Removes one decision locally (and restores what the approval prompt changed), whichever it is in the history. */
 export function undoDecision(state: QueueState, id: string): QueueState {
   const decisions = { ...state.decisions };

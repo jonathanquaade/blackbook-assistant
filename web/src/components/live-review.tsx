@@ -7,7 +7,7 @@ import { editPayload, entryValue, linkHref, mergeEdits, type EditField, type Edi
 import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, confirmSeen, fieldHasValue, noneFields, noneKey, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
-import { advance, countsAsDecided, decide, decisionLocked, decisionPayload, lockedNotice, isKnowQuestion, markSent, markSync, parseQueue, problemIds, retireFinishedCycles, saveEdits, undo, undoDecision, WOULD_SET, type Action, type Decision, type SyncState } from "@/lib/review-queue";
+import { advance, countsAsDecided, decide, decisionLocked, decisionPayload, lockedNotice, isKnowQuestion, markSent, markSync, parseQueue, problemIds, retireFinishedCycles, saveEdits, undo, undoCaptured, undoDecision, WOULD_SET, type Action, type Decision, type SyncState } from "@/lib/review-queue";
 import { createQueueStore } from "@/lib/queue-store";
 import { setLiveReviewCount } from "@/lib/review-count";
 import type { LiveResult } from "@/lib/live/search";
@@ -290,7 +290,9 @@ export function LiveReview() {
   async function onUndo() {
     const result = undo(state);
     if (!result.id || undoing.current) return;
-    const sent = state.decisions[result.id];
+    const capturedId = result.id;
+    const sent = state.decisions[capturedId];
+    const capturedDecisionId = sent?.id;
     if (sent?.id && (sent.sync === "saved" || sent.sync === "pending" || sent.sync === "failed") && !inflight.includes(result.id)) {
       // A decision Notion may hold is undone in Notion first; the local copy goes only when that worked.
       undoing.current = true;
@@ -311,7 +313,7 @@ export function LiveReview() {
       }
     }
     setSyncError("");
-    update((current) => undo(current).state);
+    update((current) => undoCaptured(current, capturedId, capturedDecisionId));
     const back = ids.indexOf(result.id);
     if (back >= 0) setIndex(back);
   }
