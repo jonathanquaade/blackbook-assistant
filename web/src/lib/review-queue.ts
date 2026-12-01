@@ -1,12 +1,21 @@
 import type { EditValues } from "./live/review-schema";
 
 /**
- * Shadow review decisions, held in the browser only. Nothing here is sent anywhere and nothing writes to
- * Notion (writeback is SPEC stage 3). The mapping is what stage 3 would apply: approve is Jonathan's
- * Verified, request-changes is Revisit with the note as its instruction, reject is Rejected.
+ * Review decisions, held in the browser. In shadow mode (the default) nothing here is sent anywhere. When the
+ * owner-only writeback is on (SPEC stage 3) each decision carries the id it was minted with and a sync state, and
+ * stays here until the server confirms it saved: approve is Jonathan's Verified, request-changes is Revisit with
+ * the note as its instruction, reject is Rejected.
  */
+export type SyncState = "pending" | "saved" | "failed" | "conflict";
 export type Action = "approve" | "request-changes" | "reject";
 export interface Decision {
+  /** Minted once when he presses the button; every retry sends the same id, so Notion is written once. */
+  id?: string;
+  /** Undefined in shadow mode (never sent). */
+  sync?: SyncState;
+  syncNote?: string;
+  /** The Open Questions text he was looking at, so the server can tell if it changed since. */
+  seen?: string;
   action: Action;
   note: string;
   at: string;
@@ -48,11 +57,13 @@ export interface QueueState {
 export const emptyQueue: QueueState = { decisions: {}, answers: {}, confirmed: {}, know: {}, history: [], edits: {} };
 export const WOULD_SET: Record<Action, string> = { approve: "Verified", "request-changes": "Revisit", reject: "Rejected" };
 
-export function decide(state: QueueState, id: string, action: Action, note: string, at = new Date().toISOString()): QueueState {
+export const newDecisionId = () => crypto.randomUUID();
+
+export function decide(state: QueueState, id: string, action: Action, note: string, at = new Date().toISOString(), decisionId = newDecisionId()): QueueState {
   const edits = state.edits[id];
   return {
     ...state,
-    decisions: { ...state.decisions, [id]: { action, note: note.trim(), at, ...(edits && Object.keys(edits).length ? { edits } : {}) } },
+    decisions: { ...state.decisions, [id]: { id: decisionId, action, note: note.trim(), at, ...(edits && Object.keys(edits).length ? { edits } : {}) } },
     history: [...state.history.filter((item) => item !== id), id],
   };
 }
@@ -155,4 +166,55 @@ export function confirmField(state: QueueState, entryId: string, field: string, 
   const mine = { ...(state.confirmed[entryId] ?? {}) };
   mine[field] = { entryId, questionIndex: null, question: `Check ${field}${reason ? `: ${reason}` : ""}`, answer: looksRight ? "Looks right" : value, fieldSet: { field, value }, at };
   return { ...state, confirmed: { ...state.confirmed, [entryId]: mine } };
+}
+
+/** Attaches what the server needs to a fresh decision: the questions he saw and whether it is to be sent. */
+export function markSent(state: QueueState, entryId: string, seen: string, send: boolean): QueueState {
+  const current = state.decisions[entryId];
+  if (!current) return state;
+  return { ...state, decisions: { ...state.decisions, [entryId]: { ...current, seen, ...(send ? { sync: "pending" as const } : {}) } } };
+}
+
+/** Records the server's answer for a decision, only if it is still the decision that was sent. */
+export function markSync(state: QueueState, entryId: string, decisionId: string, sync: SyncState | undefined, syncNote?: string): QueueState {
+  const current = state.decisions[entryId];
+  if (!current || current.id !== decisionId) return state;
+  const { sync: _sync, syncNote: _note, ...rest } = current;
+  void _sync;
+  void _note;
+  return { ...state, decisions: { ...state.decisions, [entryId]: { ...rest, ...(sync ? { sync } : {}), ...(syncNote ? { syncNote } : {}) } } };
+}
+
+/** Decisions still waiting for Notion to confirm (pending or failed), oldest first. */
+export const unsyncedIds = (state: QueueState) =>
+  state.history.filter((id) => state.decisions[id]?.sync === "pending" || state.decisions[id]?.sync === "failed");
+
+export interface DecisionPayload {
+  decisionId: string;
+  entryId: string;
+  action: Action;
+  note: string;
+  edits: EditValues;
+  seenOpenQuestions: string;
+  answers: { questionIndex: number | null; question: string; answer: string; fieldSet?: { field: string; value: string } }[];
+  confirmations: { field: string }[];
+  know: string;
+}
+/** What the browser sends for one decision. Rebuilt from the stored state, so a retry sends the same thing. Null when there is no decision. */
+export function decisionPayload(state: QueueState, entryId: string): DecisionPayload | null {
+  const decision = state.decisions[entryId];
+  if (!decision?.id) return null;
+  const answers = Object.values(state.answers[entryId] ?? {}).sort((a, b) => (a.questionIndex ?? 0) - (b.questionIndex ?? 0));
+  const useAnswers = decision.action !== "reject";
+  return {
+    decisionId: decision.id,
+    entryId,
+    action: decision.action,
+    note: decision.note,
+    edits: decision.edits ?? {},
+    seenOpenQuestions: decision.seen ?? "",
+    answers: useAnswers ? answers.map(({ questionIndex, question, answer, fieldSet }) => ({ questionIndex, question, answer, ...(fieldSet ? { fieldSet } : {}) })) : [],
+    confirmations: useAnswers ? Object.keys(state.confirmed[entryId] ?? {}).map((field) => ({ field })) : [],
+    know: decision.action === "approve" ? (state.know[entryId]?.answer ?? "") : "",
+  };
 }

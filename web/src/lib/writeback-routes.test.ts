@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { canReview, normaliseId, pilotAllows, writebackConfig } from "./live/access";
+import { setWritebackDepsForTest } from "./live/writeback-service";
+import { GET as modeRoute } from "../app/api/review/mode/route";
+import { POST as decisionRoute } from "../app/api/review/decision/route";
+import { POST as undoRoute } from "../app/api/review/undo/route";
+import { createFakeNotion, DECISION, ID, makePage } from "./writeback-fake";
+
+const PASSWORD = "writeback-test-password-123";
+const ENV = ["BLACKBOOK_OWNER_PASSWORD", "BLACKBOOK_ALLOW_HTTP_LOOPBACK", "BLACKBOOK_REPO_ROOT", "BLACKBOOK_WRITEBACK", "BLACKBOOK_WRITEBACK_IDS", "NOTION_WRITE_API_KEY"] as const;
+
+async function withEnv(values: Partial<Record<(typeof ENV)[number], string>>, run: () => Promise<void> | void) {
+  const saved = Object.fromEntries(ENV.map((name) => [name, process.env[name]]));
+  for (const name of ENV) delete process.env[name];
+  Object.assign(process.env, { BLACKBOOK_OWNER_PASSWORD: PASSWORD, BLACKBOOK_ALLOW_HTTP_LOOPBACK: "1", BLACKBOOK_REPO_ROOT: mkdtempSync(path.join(os.tmpdir(), "wb-")) }, values);
+  try {
+    await run();
+  } finally {
+    for (const name of ENV) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+    setWritebackDepsForTest(undefined);
+  }
+}
+
+const auth = (user = "jonathan", password = PASSWORD) => `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}`;
+const post = (url: string, body: unknown, authorization: string | null = auth()) =>
+  new Request(`http://127.0.0.1:3000${url}`, {
+    method: "POST",
+    headers: { host: "127.0.0.1:3000", ...(authorization ? { authorization } : {}) },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+const get = (url: string, authorization: string | null = auth()) =>
+  new Request(`http://127.0.0.1:3000${url}`, { headers: { host: "127.0.0.1:3000", ...(authorization ? { authorization } : {}) } });
+
+const body = (n = 1, d = 1, over: Record<string, unknown> = {}) => ({
+  decisionId: DECISION(d), entryId: ID(n), action: "approve", note: "", edits: { Rating: "5", Familiarity: "Met or spoken", "Worked Together": "Once", "Work With?": "Yes" },
+  seenOpenQuestions: "", answers: [], confirmations: [], know: "", ...over,
+});
+
+test("canReview is true only for an admin session", () => {
+  assert.equal(canReview({ user: "jonathan", role: "admin" }), true);
+  assert.equal(canReview(null), false);
+  assert.equal(canReview(undefined), false);
+  assert.equal(canReview({ user: "x", role: "viewer" } as never), false);
+});
+
+test("the kill switch: off unless exactly dry or 1, and 1 needs the write key and a pilot list", async () => {
+  for (const flag of [undefined, "", "0", "true", "yes", "DRY"]) await withEnv(flag === undefined ? {} : { BLACKBOOK_WRITEBACK: flag, NOTION_WRITE_API_KEY: "k", BLACKBOOK_WRITEBACK_IDS: ID(1) }, () => assert.equal(writebackConfig().mode, "off", String(flag)));
+  await withEnv({ BLACKBOOK_WRITEBACK: "dry" }, () => assert.deepEqual(writebackConfig(), { mode: "dry", pilot: null }));
+  await withEnv({ BLACKBOOK_WRITEBACK: "1", BLACKBOOK_WRITEBACK_IDS: ID(1) }, () => assert.equal(writebackConfig().mode, "off")); // no key
+  await withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "k" }, () => assert.equal(writebackConfig().mode, "off")); // empty list never means everything
+  await withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "k", BLACKBOOK_WRITEBACK_IDS: ` ${ID(1).toUpperCase()}, ${ID(2).replace(/-/g, "")} ` }, () => {
+    const config = writebackConfig();
+    assert.equal(config.mode, "on");
+    assert.deepEqual(config.pilot, [normaliseId(ID(1)), normaliseId(ID(2))]);
+    assert.equal(pilotAllows(config, ID(1)), true);
+    assert.equal(pilotAllows(config, ID(2)), true);
+    assert.equal(pilotAllows(config, ID(3)), false);
+  });
+});
+
+test("owner-only matrix on all three routes: 404 without live mode, 401 without or with wrong credentials", async () => {
+  const routes = [
+    () => decisionRoute(post("/api/review/decision", body())),
+    () => undoRoute(post("/api/review/undo", { decisionId: DECISION(1), entryId: ID(1) })),
+    () => modeRoute(get("/api/review/mode")),
+  ];
+  await withEnv({}, async () => {
+    delete process.env.BLACKBOOK_OWNER_PASSWORD;
+    for (const call of routes) assert.equal((await call()).status, 404);
+  });
+  await withEnv({ BLACKBOOK_WRITEBACK: "dry" }, async () => {
+    const calls = [
+      (a: string | null) => decisionRoute(post("/api/review/decision", body(), a)),
+      (a: string | null) => undoRoute(post("/api/review/undo", { decisionId: DECISION(1), entryId: ID(1) }, a)),
+      (a: string | null) => modeRoute(get("/api/review/mode", a)),
+    ];
+    for (const call of calls) {
+      assert.equal((await call(null)).status, 401);
+      assert.equal((await call(auth("jonathan", "wrong-password-xxxx"))).status, 401);
+      assert.equal((await call(auth("someone-else"))).status, 401, "no other user path");
+    }
+    const fake = createFakeNotion([makePage(ID(1))]);
+    setWritebackDepsForTest(fake.deps);
+    await decisionRoute(post("/api/review/decision", body(), null));
+    assert.equal(fake.calls.length, 0, "an unauthenticated call never reaches Notion");
+  });
+});
+
+test("mode off: 403 shadow and no Notion call at all", async () => {
+  await withEnv({}, async () => {
+    const fake = createFakeNotion([makePage(ID(1))]);
+    setWritebackDepsForTest(fake.deps);
+    const response = await decisionRoute(post("/api/review/decision", body()));
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { state: "shadow" });
+    assert.equal((await undoRoute(post("/api/review/undo", { decisionId: DECISION(1), entryId: ID(1) }))).status, 403);
+    assert.equal(fake.calls.length, 0);
+    assert.deepEqual(await (await modeRoute(get("/api/review/mode"))).json(), { mode: "off", pilot: null });
+  });
+});
+
+test("mode dry: returns the planned diff, never writes, undo is closed", async () => {
+  await withEnv({ BLACKBOOK_WRITEBACK: "dry" }, async () => {
+    const fake = createFakeNotion([makePage(ID(1))]);
+    setWritebackDepsForTest(fake.deps);
+    const response = await decisionRoute(post("/api/review/decision", body()));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    const json = (await response.json()) as { state: string; plan: { fields: { name: string }[] } };
+    assert.equal(json.state, "dry");
+    assert.ok(json.plan.fields.some((field) => field.name === "Rating"));
+    assert.equal(fake.writes().length, 0);
+    assert.equal((await undoRoute(post("/api/review/undo", { decisionId: DECISION(1), entryId: ID(1) }))).status, 403);
+  });
+});
+
+test("mode on: only pilot ids are written; the rest stay shadow", async () => {
+  await withEnv({ BLACKBOOK_WRITEBACK: "1", NOTION_WRITE_API_KEY: "k", BLACKBOOK_WRITEBACK_IDS: ID(1) }, async () => {
+    const fake = createFakeNotion([makePage(ID(1)), makePage(ID(2))]);
+    setWritebackDepsForTest(fake.deps);
+    const other = await decisionRoute(post("/api/review/decision", body(2, 2)));
+    assert.equal(other.status, 403);
+    assert.equal(fake.writes().length, 0);
+    const ok = await decisionRoute(post("/api/review/decision", body(1, 1)));
+    assert.equal(ok.status, 200);
+    assert.equal(((await ok.json()) as { state: string }).state, "saved");
+    const undone = await undoRoute(post("/api/review/undo", { decisionId: DECISION(1), entryId: ID(1) }));
+    assert.equal(((await undone.json()) as { state: string }).state, "saved");
+    assert.equal((await undoRoute(post("/api/review/undo", { decisionId: DECISION(2), entryId: ID(2) }))).status, 403);
+  });
+});
+
+test("request validation: bad ids, bad shapes, oversize and invalid JSON are refused before Notion", async () => {
+  await withEnv({ BLACKBOOK_WRITEBACK: "dry" }, async () => {
+    const fake = createFakeNotion([makePage(ID(1))]);
+    setWritebackDepsForTest(fake.deps);
+    const cases: [unknown, number][] = [
+      [{ ...body(), decisionId: "not-a-uuid" }, 400],
+      [{ ...body(), entryId: "../../etc" }, 400],
+      [{ ...body(), action: "verify" }, 400],
+      [{ ...body(), edits: { Rating: 5 } }, 400],
+      [{ ...body(), answers: [{ question: "q", answer: "a", questionIndex: -1 }] }, 400],
+      [{ ...body(), note: "x".repeat(5000) }, 400],
+      ["not json", 400],
+      [JSON.stringify({ ...body(), know: "x".repeat(70_000) }), 413],
+    ];
+    for (const [payload, status] of cases) assert.equal((await decisionRoute(post("/api/review/decision", payload))).status, status, JSON.stringify(payload).slice(0, 60));
+    assert.equal(fake.calls.length, 0);
+  });
+});

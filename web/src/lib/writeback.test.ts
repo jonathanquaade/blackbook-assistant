@@ -51,7 +51,7 @@ test("unchanged fields are not written and unrelated properties never are", asyn
 });
 
 test("the Approve gate runs on the server: missing or Unvetted judgment fields write nothing", async () => {
-  for (const edits of [{ Rating: "5" }, { ...JUDGMENT, "Work With?": "Unvetted" }, { Familiarity: "Met or spoken", "Worked Together": "Once", "Work With?": "Yes" }]) {
+  for (const edits of [{ Rating: "5" }, { ...JUDGMENT, "Work With?": "Unvetted" }, { Familiarity: "Met or spoken", "Worked Together": "Once", "Work With?": "Yes" }] as DecisionInput["edits"][]) {
     const { fake, deps } = setup();
     const out = await applyDecision(deps, input({ edits }), "on");
     assert.equal(out.http, 400);

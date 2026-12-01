@@ -7,7 +7,7 @@ import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } 
 import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
-import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, type QueueState } from "@/lib/review-queue";
+import { advance, decide, decisionPayload, markSent, markSync, parseQueue, saveEdits, undo, unsyncedIds, WOULD_SET, type Action, type Decision, type QueueState } from "@/lib/review-queue";
 import { setLiveReviewCount } from "@/lib/review-count";
 import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
@@ -16,6 +16,25 @@ import { Modal } from "./modal";
 
 const KEY = "blackbook.shadow-review.v2";
 const LABEL: Record<Action, string> = { approve: "Approved", "request-changes": "Changes requested", reject: "Rejected" };
+
+/** What the server says it will do (or did) for Review decisions: shadow, a dry-run plan, or saving to Notion. */
+interface WritebackMode {
+  mode: "off" | "dry" | "on";
+  pilot: string[] | null;
+}
+interface DryPlan {
+  fields: { name: string; from: unknown; to: unknown }[];
+  also: string[];
+}
+const normaliseId = (id: string) => id.replace(/-/g, "").toLowerCase();
+const shown = (value: unknown) => (Array.isArray(value) ? value.join(", ") : value === null || value === undefined || value === "" ? "empty" : String(value));
+function decidedLabel(decision: Decision) {
+  const base = LABEL[decision.action];
+  if (decision.sync === "saved") return `${base} (saved to Notion)`;
+  if (decision.sync === "pending") return `${base} (saving, retry if it stays)`;
+  if (decision.sync === "failed" || decision.sync === "conflict") return `${base} (not saved${decision.syncNote ? `: ${decision.syncNote}` : ""})`;
+  return `${base} (would set ${WOULD_SET[decision.action]})`;
+}
 
 /** Local decisions only: browser storage, never sent anywhere. */
 const listeners = new Set<() => void>();
@@ -27,6 +46,7 @@ const readRaw = (): string => {
   }
 };
 let memory: string | null = null;
+const peek = () => parseQueue(memory ?? readRaw());
 function useQueue() {
   const raw = useSyncExternalStore(
     (notify) => {
@@ -38,7 +58,7 @@ function useQueue() {
   );
   const state = useMemo(() => parseQueue(raw), [raw]);
   const update = useCallback((change: (current: QueueState) => QueueState) => {
-    const next = JSON.stringify(change(parseQueue(memory ?? readRaw())));
+    const next = JSON.stringify(change(peek()));
     memory = next;
     try {
       localStorage.setItem(KEY, next);
@@ -69,7 +89,52 @@ export function LiveReview() {
   const [schema, setSchema] = useState<EditField[]>([]);
   const [schemaStatus, setSchemaStatus] = useState<SchemaStatus>("loading");
   const busy = useRef(false);
+  const undoing = useRef(false);
   const { state, update } = useQueue();
+  const [mode, setMode] = useState<WritebackMode>({ mode: "off", pilot: null });
+  const [plans, setPlans] = useState<Record<string, DryPlan>>({});
+  const [syncError, setSyncError] = useState("");
+
+  useEffect(() => {
+    // Whether decisions are shadow, planned (dry) or saved to Notion is decided by the server. Fails to shadow.
+    fetch("/api/review/mode", { cache: "no-store" })
+      .then((response) => (response.ok ? (response.json() as Promise<WritebackMode>) : Promise.reject(new Error(String(response.status)))))
+      .then(setMode)
+      .catch(() => undefined);
+  }, []);
+  const saves = (id: string) => mode.mode === "on" && Boolean(mode.pilot?.includes(normaliseId(id)));
+
+  const send = useCallback(
+    async (entryId: string) => {
+      const payload = decisionPayload(peek(), entryId);
+      if (!payload) return;
+      const mark = (sync: "pending" | "saved" | "failed" | "conflict" | undefined, note?: string) => update((current) => markSync(current, entryId, payload.decisionId, sync, note));
+      try {
+        const response = await fetch("/api/review/decision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const data = (await response.json().catch(() => ({}))) as { state?: string; reason?: string; error?: string; plan?: DryPlan };
+        if (data.state === "saved") mark("saved");
+        else if (data.state === "dry" && data.plan) {
+          setPlans((current) => ({ ...current, [entryId]: data.plan as DryPlan }));
+          mark(undefined);
+        } else if (data.state === "shadow") mark(undefined);
+        else if (data.state === "conflict") mark("conflict", data.reason);
+        else if (data.state === "invalid") mark("failed", data.error);
+        else if (data.state === "failed") mark("failed", data.reason);
+        else mark("pending", data.reason);
+      } catch {
+        mark("pending", "Could not reach the server.");
+      }
+    },
+    [update],
+  );
+  const unsynced = unsyncedIds(state);
+  useEffect(() => {
+    // Closing the tab with unsaved decisions would lose them from this browser's view of what Notion has.
+    if (unsynced.length === 0) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsynced.length]);
 
   const loadMore = useCallback(async (offset: number) => {
     if (busy.current) return;
@@ -156,12 +221,33 @@ export function LiveReview() {
 
   function onDecide(action: Action, note: string, prompt?: PromptResult) {
     if (!entry) return;
-    update((current) => (prompt ? approvePrompt(current, entry.id, prompt) : decide(current, entry.id, action, note)));
+    const id = entry.id;
+    update((current) => markSent(prompt ? approvePrompt(current, id, prompt) : decide(current, id, action, note), id, entry.openQuestions, saves(id)));
+    if (saves(id) || mode.mode === "dry") void send(id);
     setIndex(advance(ids, index, { ...state.decisions, [entry.id]: { action, note, at: "" } }));
   }
-  function onUndo() {
+  async function onUndo() {
     const result = undo(state);
-    if (!result.id) return;
+    if (!result.id || undoing.current) return;
+    const sent = state.decisions[result.id];
+    if (sent?.id && (sent.sync === "saved" || sent.sync === "pending")) {
+      // A decision Notion may hold is undone in Notion first; the local copy goes only when that worked.
+      undoing.current = true;
+      try {
+        const response = await fetch("/api/review/undo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisionId: sent.id, entryId: result.id }) });
+        const data = (await response.json().catch(() => ({}))) as { state?: string; reason?: string };
+        if (data.state !== "saved") {
+          setSyncError(`Undo was not saved to Notion${data.reason ? `: ${data.reason}` : ""}. Nothing changed here.`);
+          return;
+        }
+      } catch {
+        setSyncError("Undo could not reach the server. Nothing changed here.");
+        return;
+      } finally {
+        undoing.current = false;
+      }
+    }
+    setSyncError("");
     update((current) => undo(current).state);
     const back = ids.indexOf(result.id);
     if (back >= 0) setIndex(back);
@@ -194,7 +280,17 @@ export function LiveReview() {
               if (at >= 0) setIndex(at);
             } else setProfile(indexResults.find((result) => result.id === person.id) ?? null);
           }}
-          decided={decided ? `${LABEL[decided.action]} (would set ${WOULD_SET[decided.action]})` : null}
+          decided={decided ? decidedLabel(decided) : null}
+          modeNote={
+            mode.mode === "dry"
+              ? "Dry run: decisions are planned against Notion, nothing is saved"
+              : saves(entry.id)
+                ? "Live: decisions save to Notion (undo is available)"
+                : mode.mode === "on"
+                  ? "Shadow mode: this entry is outside the pilot, not saved to Notion"
+                  : "Shadow mode: not saved to Notion"
+          }
+          plan={plans[entry.id]}
           onSaveEdits={(edits) => update((current) => saveEdits(current, entry.id, edits))}
           onDecide={onDecide}
           nav={
@@ -209,6 +305,12 @@ export function LiveReview() {
                 </button>
               </div>
               <div className="undo-bar">
+                {syncError && <span role="alert" className="form-error">{syncError}</span>}
+                {unsynced.length > 0 && (
+                  <button className="button small secondary" onClick={() => unsynced.forEach((id) => void send(id))}>
+                    Retry {unsynced.length} unsaved
+                  </button>
+                )}
                 {lastEntry && state.history.length > 0 && (
                   <span>
                     {LABEL[state.decisions[lastEntry.id]?.action ?? "approve"]}: {lastEntry.name}
@@ -278,7 +380,11 @@ function LiveEntry({
   onDecide,
   onMove,
   nav,
+  modeNote,
+  plan,
 }: {
+  modeNote: string;
+  plan?: DryPlan;
   entry: ReviewEntry;
   schema: EditField[];
   schemaStatus: SchemaStatus;
@@ -771,8 +877,23 @@ function LiveEntry({
           </details>
         )}
         <p className="shadow-note" role="note">
-          Shadow mode: not saved to Notion
+          {modeNote}
         </p>
+        {plan && (
+          <details className="panel-notes" open>
+            <summary>Dry run: what would be written</summary>
+            <ul>
+              {plan.fields.map((item) => (
+                <li key={item.name}>
+                  {item.name}: {shown(item.from)} to {shown(item.to)}
+                </li>
+              ))}
+              {plan.also.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </details>
+        )}
       </aside>
       <Modal
         open={gate !== null}
