@@ -127,7 +127,11 @@ export function normalizeUrl(value: string): string | null {
 }
 
 /** The href for a stored link, or null when it must not be a link (javascript:, data:, odd schemes). Display layer only. */
-export const linkHref = (value: string | null | undefined) => (value ? normalizeUrl(value) : null);
+export const linkHref = (value: string | null | undefined) => {
+  const normalized = value ? normalizeUrl(value) : null;
+  // Absolute and canonical, so "https:/host/x" can never resolve against the Review page.
+  return normalized ? new URL(normalized).href : null;
+};
 
 /**
  * The local edit payload: only schema properties, only changed values, only options the schema lists.
@@ -150,7 +154,9 @@ export function editPayload(schema: EditField[], original: ReviewEntry, edited: 
       if (text === null) continue;
       // Only to decide whether anything changed: compare the normalised typed value with the normalised stored one.
       const stored = typeof before === "string" ? before : null;
-      if (!urlEquivalent(text, stored) && !urlEquivalent(text, stored && normalizeUrl(stored))) out[field.name] = text || null;
+      // A clear is always an edit while anything is stored, even a stored value that is not a valid link.
+      const unchanged = text === "" ? !stored?.trim() : urlEquivalent(text, stored) || urlEquivalent(text, stored && normalizeUrl(stored));
+      if (!unchanged) out[field.name] = text || null;
     } else {
       const text = typeof value === "string" ? value : null;
       if (text !== null && !field.options.includes(text)) continue;

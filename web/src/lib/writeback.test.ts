@@ -689,7 +689,26 @@ test("review 4748187330: pasting the https form of a stored bare domain sends no
 test("a javascript: URL stored in Notion is never rendered as an href", async () => {
   const { linkHref } = await import("./live/review-schema");
   for (const stored of ["javascript:alert(1)", "data:text/html,x", "vbscript:x", "weird scheme:thing", "file:///etc/passwd"]) assert.equal(linkHref(stored), null, stored);
-  assert.equal(linkHref("portfolio.example:8443"), "https://portfolio.example:8443");
-  assert.equal(linkHref("brycecarson.com"), "https://brycecarson.com");
+  assert.equal(linkHref("portfolio.example:8443"), "https://portfolio.example:8443/");
+  assert.equal(linkHref("brycecarson.com"), "https://brycecarson.com/");
   assert.equal(linkHref("https://a.example/x"), "https://a.example/x");
+});
+
+test("review 4748216945: blanking an invalid stored link is an edit, so the clear is saved", () => {
+  const fields = buildEditSchema(SCHEMA.properties);
+  for (const stored of ["javascript:alert(1)", "weird scheme:thing", "nonsense"]) {
+    const page = makePage(ID(1));
+    page.properties.Website = { type: "url", url: stored } as never;
+    const original = projectReviewEntry(page, { verdict: null, manifest: [] }).entry;
+    assert.deepEqual(editPayload(fields, original, { Website: "" }), { Website: null }, stored);
+  }
+  const empty = projectReviewEntry(makePage(ID(1)), { verdict: null, manifest: [] }).entry;
+  assert.deepEqual(editPayload(fields, { ...empty, instagram: null }, { Instagram: "" }), {}, "clearing an empty field is still a no-op");
+});
+
+test("review 4748217063: linkHref returns the absolute canonical href, so a one-slash link cannot resolve against the page", async () => {
+  const { linkHref } = await import("./live/review-schema");
+  assert.equal(linkHref("https:/portfolio.example/work"), "https://portfolio.example/work");
+  assert.equal(linkHref("brycecarson.com"), "https://brycecarson.com/");
+  assert.equal(linkHref("javascript:alert(1)"), null);
 });
