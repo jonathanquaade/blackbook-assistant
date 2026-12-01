@@ -6,7 +6,12 @@ import type { EditValues } from "./live/review-schema";
  * stays here until the server confirms it saved: approve is Jonathan's Verified, request-changes is Revisit with
  * the note as its instruction, reject is Rejected.
  */
-export type SyncState = "pending" | "saved" | "failed" | "conflict";
+/**
+ * pending: a request is in flight (or was, when the page closed). saved: Notion read-back matched. failed: the
+ * server could not confirm it (5xx, timeout, mismatch, refused): retry. conflict: the entry changed in Notion,
+ * nothing was written. shadow: the server refused to write it (outside the pilot, or writeback off).
+ */
+export type SyncState = "pending" | "saved" | "failed" | "conflict" | "shadow";
 export type Action = "approve" | "request-changes" | "reject";
 export interface Decision {
   /** Minted once when he presses the button; every retry sends the same id, so Notion is written once. */
@@ -40,6 +45,8 @@ export interface Answer {
   at: string;
 }
 export const KNOW_QUESTION = "How do you know them?";
+/** An open question that is the "How do you know them?" question in the agent's words. It becomes the one KNOW box. */
+export const isKnowQuestion = (question: string) => /\bhow do you know (them|her|him|this person)\b/i.test(question);
 
 export interface QueueState {
   decisions: Record<string, Decision>;
@@ -72,10 +79,15 @@ export function decide(state: QueueState, id: string, action: Action, note: stri
 export function undo(state: QueueState): { state: QueueState; id: string | null } {
   const id = state.history.at(-1);
   if (!id) return { state, id: null };
+  return { state: undoDecision(state, id), id };
+}
+
+/** Removes one decision locally (and restores what the approval prompt changed), whichever it is in the history. */
+export function undoDecision(state: QueueState, id: string): QueueState {
   const decisions = { ...state.decisions };
   const snapshot = decisions[id]?.snapshot;
   delete decisions[id];
-  let next: QueueState = { ...state, decisions, history: state.history.slice(0, -1) };
+  let next: QueueState = { ...state, decisions, history: state.history.filter((item) => item !== id) };
   if (snapshot) {
     const restore = <T,>(table: Record<string, T>, value: T | undefined) => {
       const copy = { ...table };
@@ -91,8 +103,22 @@ export function undo(state: QueueState): { state: QueueState; id: string | null 
       know: restore(next.know, snapshot.know),
     };
   }
-  return { state: next, id };
+  return next;
 }
+
+/**
+ * Whether a decision counts toward "decided" (the rail badge and the queue). With writeback live, only a
+ * decision that is saved or being saved counts: one that failed, conflicted or was refused was never saved.
+ */
+export const countsAsDecided = (decision: Decision | undefined, live: boolean) =>
+  Boolean(decision) && (!live || decision?.sync === "pending" || decision?.sync === "saved");
+
+/** Decisions that need him: failed, conflicted, or interrupted while saving (pending with nothing in flight). */
+export const problemIds = (state: QueueState, inflight: string[] = []) =>
+  state.history.filter((id) => {
+    const sync = state.decisions[id]?.sync;
+    return sync === "failed" || sync === "conflict" || (sync === "pending" && !inflight.includes(id));
+  });
 
 export function saveEdits(state: QueueState, id: string, edits: EditValues): QueueState {
   const next = { ...state.edits };

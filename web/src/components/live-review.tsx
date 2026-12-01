@@ -7,7 +7,7 @@ import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } 
 import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
-import { advance, decide, decisionPayload, markSent, markSync, parseQueue, saveEdits, undo, unsyncedIds, WOULD_SET, type Action, type Decision, type QueueState } from "@/lib/review-queue";
+import { advance, countsAsDecided, decide, decisionPayload, isKnowQuestion, markSent, markSync, parseQueue, problemIds, saveEdits, undo, undoDecision, WOULD_SET, type Action, type Decision, type QueueState, type SyncState } from "@/lib/review-queue";
 import { setLiveReviewCount } from "@/lib/review-count";
 import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
@@ -28,12 +28,53 @@ interface DryPlan {
   also: string[];
 }
 const shown = (value: unknown) => (Array.isArray(value) ? value.join(", ") : value === null || value === undefined || value === "" ? "empty" : String(value));
-function decidedLabel(decision: Decision) {
+const trimStop = (text: string) => text.replace(/[.\s]+$/, "");
+/** The one sentence that names where a decision stands with Notion. Null in shadow mode (nothing was sent). */
+type SyncKind = "saving" | "saved" | "failed" | "conflict" | "shadow";
+function syncView(decision: Decision, inflight: boolean): { kind: SyncKind; text: string } | null {
+  const reason = trimStop(decision.syncNote ?? "");
+  if (decision.sync === "saved") return { kind: "saved", text: "Saved to Notion ✓" };
+  if (decision.sync === "pending") return inflight ? { kind: "saving", text: "Saving…" } : { kind: "failed", text: "Not saved: the save was interrupted" };
+  if (decision.sync === "failed") return { kind: "failed", text: `Not saved: ${reason || "Notion did not confirm it"}` };
+  if (decision.sync === "conflict") return { kind: "conflict", text: `Conflict: ${reason || "the entry changed in Notion"}` };
+  if (decision.sync === "shadow") return { kind: "shadow", text: `Not saved: ${reason || "shadow mode"}` };
+  return null;
+}
+function decidedLabel(decision: Decision, inflight: boolean) {
   const base = LABEL[decision.action];
-  if (decision.sync === "saved") return `${base} (saved to Notion)`;
-  if (decision.sync === "pending") return `${base} (saving, retry if it stays)`;
-  if (decision.sync === "failed" || decision.sync === "conflict") return `${base} (not saved${decision.syncNote ? `: ${decision.syncNote}` : ""})`;
-  return `${base} (would set ${WOULD_SET[decision.action]})`;
+  return syncView(decision, inflight)?.text ? `${base} (${syncView(decision, inflight)?.text.replace(/ ✓$/, "")})` : `${base} (would set ${WOULD_SET[decision.action]})`;
+}
+/** "Would write: Rating empty to 4, Verified, Notes +1 line" from a dry-run plan. */
+const planSummary = (plan: DryPlan) => `Would write: ${[...plan.fields.map((item) => `${item.name} ${shown(item.from)} to ${shown(item.to)}`), ...plan.also].join(", ")}`;
+
+function SyncLine({ name, decision, inflight, onRetry, onReview }: { name?: string; decision: Decision; inflight: boolean; onRetry: () => void; onReview: () => void }) {
+  const view = syncView(decision, inflight);
+  if (!view) return null;
+  const bad = view.kind === "failed" || view.kind === "conflict";
+  return (
+    <div className={`sync-line sync-${view.kind}`} role={bad ? "alert" : "status"}>
+      <span>
+        {name && <strong>{name}: </strong>}
+        {view.text}
+      </span>
+      {view.kind === "failed" && (
+        <>
+          <span aria-hidden="true"> · </span>
+          <button type="button" className="pill-retry" onClick={onRetry}>
+            Retry
+          </button>
+        </>
+      )}
+      {view.kind === "conflict" && (
+        <>
+          <span aria-hidden="true"> · </span>
+          <button type="button" className="pill-retry" onClick={onReview}>
+            Review again
+          </button>
+        </>
+      )}
+    </div>
+  );
 }
 
 /** Local decisions only: browser storage, never sent anywhere. */
@@ -94,6 +135,8 @@ export function LiveReview() {
   const [mode, setMode] = useState<WritebackMode>({ mode: "off", pilotCount: 0 });
   const [plans, setPlans] = useState<Record<string, DryPlan>>({});
   const [syncError, setSyncError] = useState("");
+  /** Entries with a decision request in flight right now. A "pending" decision not in here was interrupted. */
+  const [inflight, setInflight] = useState<string[]>([]);
 
   useEffect(() => {
     // Whether decisions are shadow, planned (dry) or saved to Notion is decided by the server. Fails to shadow.
@@ -109,26 +152,31 @@ export function LiveReview() {
     async (entryId: string) => {
       const payload = decisionPayload(peek(), entryId);
       if (!payload) return;
-      const mark = (sync: "pending" | "saved" | "failed" | "conflict" | undefined, note?: string) => update((current) => markSync(current, entryId, payload.decisionId, sync, note));
+      const mark = (sync: SyncState | undefined, note?: string) => update((current) => markSync(current, entryId, payload.decisionId, sync, note));
+      setInflight((current) => [...current.filter((id) => id !== entryId), entryId]);
+      if (mode.mode === "on") mark("pending");
       try {
-        const response = await fetch("/api/review/decision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const response = await fetch("/api/review/decision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(35_000) });
         const data = (await response.json().catch(() => ({}))) as { state?: string; reason?: string; error?: string; plan?: DryPlan };
+        // Anything that is not a confirmed save ends as Failed (retry) or Conflict, never as endless pending.
         if (data.state === "saved") mark("saved");
         else if (data.state === "dry" && data.plan) {
           setPlans((current) => ({ ...current, [entryId]: data.plan as DryPlan }));
           mark(undefined);
-        } else if (data.state === "shadow") mark(undefined);
+        } else if (data.state === "shadow") mark("shadow", data.reason === "pilot" ? "outside the pilot" : "writeback is off");
         else if (data.state === "conflict") mark("conflict", data.reason);
         else if (data.state === "invalid") mark("failed", data.error);
-        else if (data.state === "failed") mark("failed", data.reason);
-        else mark("pending", data.reason);
-      } catch {
-        mark("pending", "Could not reach the server.");
+        else mark("failed", data.reason ?? "the server did not confirm it");
+      } catch (error) {
+        mark("failed", (error as Error)?.name === "TimeoutError" ? "Notion took too long" : "could not reach the server");
+      } finally {
+        setInflight((current) => current.filter((id) => id !== entryId));
       }
     },
-    [update],
+    [update, mode.mode],
   );
-  const unsynced = unsyncedIds(state);
+  const problems = problemIds(state, inflight);
+  const unsynced = problems.filter((id) => state.decisions[id]?.sync !== "conflict");
   useEffect(() => {
     // Closing the tab with unsaved decisions would lose them from this browser's view of what Notion has.
     if (unsynced.length === 0) return;
@@ -183,7 +231,8 @@ export function LiveReview() {
 
   const entry = entries[index];
   const ids = useMemo(() => entries.map((item) => item.id), [entries]);
-  const undecided = total === null ? null : total - entries.filter((item) => state.decisions[item.id]).length;
+  // With writeback live, a decision that failed, conflicted or was refused was never saved and does not drop the badge.
+  const undecided = total === null ? null : total - entries.filter((item) => countsAsDecided(state.decisions[item.id], mode.mode === "on")).length;
   useEffect(() => {
     setLiveReviewCount(undecided);
   }, [undecided]);
@@ -231,14 +280,16 @@ export function LiveReview() {
     const result = undo(state);
     if (!result.id || undoing.current) return;
     const sent = state.decisions[result.id];
-    if (sent?.id && (sent.sync === "saved" || sent.sync === "pending")) {
+    if (sent?.id && (sent.sync === "saved" || sent.sync === "pending" || sent.sync === "failed") && !inflight.includes(result.id)) {
       // A decision Notion may hold is undone in Notion first; the local copy goes only when that worked.
       undoing.current = true;
       try {
         const response = await fetch("/api/review/undo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisionId: sent.id, entryId: result.id }) });
         const data = (await response.json().catch(() => ({}))) as { state?: string; reason?: string };
-        if (data.state !== "saved") {
-          setSyncError(`Undo was not saved to Notion${data.reason ? `: ${data.reason}` : ""}. Nothing changed here.`);
+        // A decision whose log entry never reached Notion has nothing to undo there.
+        const nothingThere = sent.sync !== "saved" && data.state === "conflict" && /No saved decision/.test(data.reason ?? "");
+        if (data.state !== "saved" && !nothingThere) {
+          setSyncError(`Undo was not saved to Notion${data.reason ? `: ${trimStop(data.reason)}` : ""}. Nothing changed here.`);
           return;
         }
       } catch {
@@ -254,6 +305,14 @@ export function LiveReview() {
     if (back >= 0) setIndex(back);
   }
   const decided = entry ? state.decisions[entry.id] : undefined;
+  /** Conflict: nothing was written; "Review again" drops the local decision and goes back to the entry. */
+  function reviewAgain(id: string) {
+    update((current) => undoDecision(current, id));
+    const back = ids.indexOf(id);
+    if (back >= 0) setIndex(back);
+  }
+  const nameOf = (id: string) => entries.find((item) => item.id === id)?.name ?? "An entry";
+  const lines = [...new Set([...(last ? [last] : []), ...problems])].filter((id) => state.decisions[id]);
 
   return (
     <div className="review-page page-enter">
@@ -281,7 +340,7 @@ export function LiveReview() {
               if (at >= 0) setIndex(at);
             } else setProfile(indexResults.find((result) => result.id === person.id) ?? null);
           }}
-          decided={decided ? decidedLabel(decided) : null}
+          decided={decided ? decidedLabel(decided, inflight.includes(entry.id)) : null}
           modeNote={
             mode.mode === "dry"
               ? "Dry run: decisions are planned against Notion, nothing is saved"
@@ -304,20 +363,34 @@ export function LiveReview() {
                 </button>
               </div>
               <div className="undo-bar">
-                {syncError && <span role="alert" className="form-error">{syncError}</span>}
-                {unsynced.length > 0 && (
-                  <button className="button small secondary" onClick={() => unsynced.forEach((id) => void send(id))}>
-                    Retry {unsynced.length} unsaved
+                <div className="undo-main">
+                  {lastEntry && state.history.length > 0 && (
+                    <span className="undo-what">
+                      {LABEL[state.decisions[lastEntry.id]?.action ?? "approve"]}: {lastEntry.name}
+                    </span>
+                  )}
+                  <button className="button small secondary" disabled={state.history.length === 0 || (last !== undefined && inflight.includes(last))} onClick={onUndo}>
+                    <Undo2 size={13} /> Undo
                   </button>
+                </div>
+                {mode.mode === "on" && state.history.length > 0 && <p className="undo-hint">Undo keeps the line added to Notes</p>}
+                {lines.map((id) => (
+                  <SyncLine
+                    key={id}
+                    name={id === last ? undefined : nameOf(id)}
+                    decision={state.decisions[id]}
+                    inflight={inflight.includes(id)}
+                    onRetry={() => void send(id)}
+                    onReview={() => reviewAgain(id)}
+                  />
+                ))}
+                {unsynced.length > 1 && <p className="undo-hint">{unsynced.length} decisions are not saved</p>}
+                {last && plans[last] && <p className="undo-hint plan-line">{planSummary(plans[last])}</p>}
+                {syncError && (
+                  <p role="alert" className="sync-line sync-failed">
+                    {syncError}
+                  </p>
                 )}
-                {lastEntry && state.history.length > 0 && (
-                  <span>
-                    {LABEL[state.decisions[lastEntry.id]?.action ?? "approve"]}: {lastEntry.name}
-                  </span>
-                )}
-                <button className="button small secondary" disabled={state.history.length === 0} onClick={onUndo}>
-                  <Undo2 size={13} /> Undo
-                </button>
               </div>
             </div>
           }
@@ -407,7 +480,7 @@ function LiveEntry({
   const [asking, setAsking] = useState<Action | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
-  const [gate, setGate] = useState<{ missing: EditField[]; optional: EditField[]; questions: PromptQuestion[]; unsure: PromptUnsure[] } | null>(null);
+  const [gate, setGate] = useState<{ missing: EditField[]; optional: EditField[]; questions: PromptQuestion[]; unsure: PromptUnsure[]; knowQuestion?: PromptQuestion } | null>(null);
   const [gateValues, setGateValues] = useState<EditValues>({});
   const [qText, setQText] = useState<Record<number, string>>({});
   const [qTouched, setQTouched] = useState<Record<number, string[]>>({});
@@ -450,7 +523,8 @@ function LiveEntry({
         setQNote([]);
         setUDone([]);
         setKnowText(know?.answer ?? "");
-        setGate({ missing: attempt.missing, optional: attempt.optional, questions: attempt.questions, unsure: attempt.unsure });
+        // An open question that is "How do you know them?" is not a second box: it is the one KNOW box below.
+        setGate({ missing: attempt.missing, optional: attempt.optional, questions: attempt.questions.filter((q) => !isKnowQuestion(q.text)), unsure: attempt.unsure, knowQuestion: attempt.questions.find((q) => isKnowQuestion(q.text)) });
       } else onDecide("approve", "");
     }
     else {
@@ -690,6 +764,9 @@ function LiveEntry({
     const confirmations: PromptResult["confirmations"] = gate.unsure
       .filter(unsureDone)
       .map((u) => ({ field: u.field.name, reason: u.reason, value: valueText(u.field), looksRight: !(u.field.name in gateValues) }));
+    // One answer, two effects: it is appended to Notes (know) AND clears the open question. The question's
+    // answer only points at Notes, so the decision log never holds his words.
+    if (gate.knowQuestion && knowText.trim()) answersOut.push({ index: gate.knowQuestion.index, question: gate.knowQuestion.text, answer: "Added to Notes" });
     onDecide("approve", "", { payload: editPayload(schema, original, { ...(edits ?? {}), ...gateValues }), answers: answersOut, confirmations, know: knowText });
     setGate(null);
   }
