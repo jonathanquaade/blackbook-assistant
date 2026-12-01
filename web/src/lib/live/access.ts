@@ -1,0 +1,52 @@
+import { NextResponse } from "next/server";
+import { liveSetting } from "./config";
+import { requireOwner } from "./guard";
+
+/**
+ * Review is an admin-level feature (Jonathan, 2026-12-01): only the owner login may review portfolios or
+ * write back to Notion. Other roles may come later, so access is a role on a session and every Review route
+ * asks `canReview(session)` instead of just "is it the owner". Today the only login is the owner, who is the
+ * only `admin`. There is no other user path.
+ */
+export type Role = "admin";
+export interface Session {
+  user: string;
+  role: Role;
+}
+
+export const canReview = (session: Session | null | undefined) => session?.role === "admin";
+
+/** Null (and a response to send) unless the caller is signed in as an admin who may review. */
+export async function requireReviewer(headers: Headers): Promise<{ denied: NextResponse } | { session: Session }> {
+  const denied = await requireOwner(headers);
+  if (denied) return { denied };
+  const session: Session = { user: "jonathan", role: "admin" };
+  if (!canReview(session)) return { denied: new NextResponse(null, { status: 403, headers: { "Cache-Control": "private, no-store" } }) };
+  return { session };
+}
+
+export type WritebackMode = "off" | "dry" | "on";
+export interface WritebackConfig {
+  mode: WritebackMode;
+  /** Page ids allowed in "on" mode (the pilot list), normalised. Null outside "on". */
+  pilot: string[] | null;
+}
+
+export const normaliseId = (id: string) => id.replace(/-/g, "").toLowerCase();
+
+/**
+ * The kill switch. BLACKBOOK_WRITEBACK unset or anything but "dry" or "1" is off. "dry" computes and
+ * returns the planned diff and never writes. "1" writes, and only when NOTION_WRITE_API_KEY is set and
+ * BLACKBOOK_WRITEBACK_IDS lists at least one page id; an empty list never means "everything".
+ */
+export function writebackConfig(): WritebackConfig {
+  const flag = liveSetting("BLACKBOOK_WRITEBACK")?.trim();
+  if (flag === "dry") return { mode: "dry", pilot: null };
+  if (flag !== "1") return { mode: "off", pilot: null };
+  const ids = (liveSetting("BLACKBOOK_WRITEBACK_IDS") ?? "").split(",").map((id) => normaliseId(id.trim())).filter(Boolean);
+  if (!liveSetting("NOTION_WRITE_API_KEY") || ids.length === 0) return { mode: "off", pilot: null };
+  return { mode: "on", pilot: ids };
+}
+
+export const pilotAllows = (config: WritebackConfig, pageId: string) =>
+  config.mode === "dry" || Boolean(config.pilot?.includes(normaliseId(pageId)));

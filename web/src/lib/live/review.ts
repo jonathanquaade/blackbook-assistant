@@ -241,6 +241,12 @@ export function createReviewStore(deps: ReviewDeps) {
 
   return {
     current,
+    /** Forgets what this instance holds about an entry after the owner's decision wrote to it. The next read goes to Notion. */
+    invalidate(id: string) {
+      hydrated.delete(id);
+      pending.delete(id);
+      snapshot = undefined;
+    },
     /** Ids only (no entry data), for the rail badge. Same 60 s snapshot as the queue. */
     async ids() {
       return [...(await current()).ids];

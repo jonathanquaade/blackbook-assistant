@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { requireOwner } from "@/lib/live/guard";
+import { requireReviewer } from "@/lib/live/access";
 import { reviewStore } from "@/lib/live/review-service";
 
 export const runtime = "nodejs";
@@ -10,8 +10,8 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 
 /** Owner-only, read-only: one slice of the ordered Needs Review queue. */
 export async function GET(request: NextRequest) {
-  const denied = await requireOwner(request.headers);
-  if (denied) return denied;
+  const access = await requireReviewer(request.headers);
+  if ("denied" in access) return access.denied;
   if (request.nextUrl.searchParams.get("ids") === "1") {
     try {
       const ids = await reviewStore().ids();
