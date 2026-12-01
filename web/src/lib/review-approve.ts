@@ -106,8 +106,8 @@ export const noneKey = (index: number, field: string) => `${index}:${field}`;
 export const noneFields = (none: string[], index: number, fields: string[]) => fields.filter((name) => none.includes(noneKey(index, name)));
 /** Pressing None marks that one link absent and keeps the field empty (any pending value is dropped). */
 export function pressNone(state: NoneState, index: number, field: string): NoneState {
-  const { [field]: _dropped, ...values } = state.values;
-  void _dropped;
+  // An explicit empty draft, not a deleted one: deleting would fall back to the link already on the card, losing the clear.
+  const values = { ...state.values, [field]: "" };
   const key = noneKey(index, field);
   return { values, none: state.none.includes(key) ? state.none : [...state.none, key] };
 }

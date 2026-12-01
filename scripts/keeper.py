@@ -28,7 +28,7 @@ Usage:
   keeper.py upload PAGE_ID FILE...  upload images: Images property + page-body blocks
   keeper.py log TEXT                append timestamped line to state/browser-log.md
 """
-import hashlib, json, mimetypes, os, sys, time, urllib.error, urllib.request, uuid
+import hashlib, json, mimetypes, os, re, sys, time, urllib.error, urllib.request, uuid
 from datetime import date, datetime, timedelta, timezone
 
 # KEEPER_REPO lets tests point provenance, ledgers and the roster at a temp directory.
@@ -759,8 +759,24 @@ def _norm(v):
     if isinstance(v, list): return json.dumps(sorted(v)) if v else ''
     return (v or '').strip() if isinstance(v, str) or v is None else v
 
+_URL_RE = re.compile(r'^(https?)://([^/?#]+)(.*)$', re.I | re.S)
+
+def url_equivalent(a, b):
+    """Same link: scheme and host ignore case, a bare origin may carry a trailing slash. Nothing else is
+    loosened. Mirrors urlEquivalent in web/src/lib/live/review-schema.ts. Lesson (2026-12-01): the web card once
+    re-spelled stored links (URL.href adds a slash), so equal links compared unequal and a confirmation was lost."""
+    def canon(v):
+        v = (v or '').strip()
+        m = _URL_RE.match(v)
+        if not m: return v
+        return f'{m.group(1).lower()}://{m.group(2).lower()}{"" if m.group(3) == "/" else m.group(3)}'
+    return canon(a) == canon(b)
+
 def same_value(a, b):
-    """Empty (None, '', []) equals empty; lists compare as sets; mirrors the web app's sameValue."""
+    """Empty (None, '', []) equals empty; lists compare as sets; links compare as url_equivalent; mirrors the
+    web app's sameValue."""
+    if isinstance(a, str) and isinstance(b, str) and _URL_RE.match(a.strip()) and _URL_RE.match(b.strip()):
+        return url_equivalent(a, b)
     return _norm(a) == _norm(b)
 
 def notes_landed(n, live_notes):

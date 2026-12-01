@@ -500,7 +500,7 @@ test("None: pressing it answers None and empties the field; typing afterwards un
   const start = { values: { [field]: "https://linkedin.com/in/someone" } as Record<string, string | string[] | null>, none: [] as string[] };
   const pressed = pressNone(start, 1, field);
   assert.deepEqual(pressed.none, ["1:LinkedIn"]);
-  assert.equal(field in pressed.values, false, "the field stays empty");
+  assert.equal(pressed.values[field], "", "the field stays empty, as an explicit clear");
   assert.deepEqual(pressNone(pressed, 1, field).none, ["1:LinkedIn"], "pressing twice keeps it marked");
   const typed = typeAfterNone(pressed, 1, field, "https://linkedin.com/in/real");
   assert.deepEqual(typed.none, [], "typing un-marks None");

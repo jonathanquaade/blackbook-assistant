@@ -164,6 +164,24 @@ class Ingest(Base):
         self.ingest([comment(rec), undo], undone_live)  # and stays that way
         self.assertEqual(self.prov()['fields']['Notes']['set_by'], 'jonathan')
 
+    def test_confirmation_matches_the_live_link_whatever_its_slash_or_case(self):
+        rec = decision(after={'Entry Status': 'Verified'}, before={'Entry Status': 'Needs Review'},
+                       confirmed=[{'field': 'Website', 'value': 'https://Alex.Design/'}])
+        self.seed({'Website': {'value': 'https://alex.design', 'set_by': 'agent', 'source_url': 'u', 'verified_at': 'x', 'unsure': 'stale?'}})
+        self.ingest([comment(rec)], dict(LIVE, **{'Entry Status': 'Verified', 'Website': 'https://alex.design'}))
+        f = self.prov()['fields']['Website']
+        self.assertEqual(f['set_by'], 'jonathan')
+        self.assertNotIn('unsure', f)
+
+    def test_url_equivalent_is_narrow(self):
+        eq = keeper.url_equivalent
+        self.assertTrue(eq('https://alex.design', 'https://alex.design/'))
+        self.assertTrue(eq('HTTPS://Alex.Design', 'https://alex.design'))
+        self.assertFalse(eq('https://alex.design/work', 'https://alex.design/work/'))
+        self.assertFalse(eq('https://alex.design/Work', 'https://alex.design/work'))
+        self.assertFalse(eq('https://alex.design', 'http://alex.design'))
+        self.assertTrue(keeper.same_value(None, ''))
+
     def test_notes_provenance_needs_the_prefix_to_hold(self):
         import hashlib
         prior = 'Mine.'

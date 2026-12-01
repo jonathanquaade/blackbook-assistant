@@ -209,9 +209,7 @@ export function planDecision(schema: WbSchema, page: NotionPage, input: Decision
   const before: Record<string, Val> = {};
   const after: Record<string, Val> = {};
   for (const [name, value] of Object.entries(changed)) {
-    // Raw Notion value, not the card's projection (which adds a slash to a bare origin): Undo and the retry guard compare it with the page.
-    const type = schema.properties[name]?.type;
-    before[name] = type ? readValue(page, name, type) : entryValue(original, name);
+    before[name] = entryValue(original, name);
     after[name] = value;
   }
 

@@ -6,7 +6,7 @@ import { createEligibilityChecker } from "./live/eligibility";
 import { projectPage, readEligibility } from "./live/projection";
 import { projectReviewEntry } from "./live/review";
 import { buildEditSchema, editPayload, entryValue } from "./live/review-schema";
-import { confirmSeen } from "./review-approve";
+import { confirmSeen, pressNone } from "./review-approve";
 import { applyDecision, applyUndo, londonDate, planDecision, type DecisionInput } from "./live/writeback";
 import { applyEligibility } from "./live/service";
 import { BOT, createFakeNotion, DECISION, FOREIGN, ID, makePage, SCHEMA, type PageOptions } from "./writeback-fake";
@@ -560,7 +560,7 @@ test("review A: retrying a logged-but-unapplied URL edit works when Notion holds
   const { fake, deps } = setup();
   fake.edit(ID(1), "Website", { type: "url", url: "https://old.example" });
   const shownBase = shown(Object.keys(JUDGMENT));
-  const retryInput = () => input({ edits: { ...JUDGMENT, Website: "https://new.example" }, base: { ...shownBase, Website: "https://old.example/" } });
+  const retryInput = () => input({ edits: { ...JUDGMENT, Website: "https://new.example" }, base: { ...shownBase, Website: "https://old.example" } });
   fake.fail({ verb: "patchPage", status: 500 });
   assert.equal((await applyDecision(deps, retryInput(), "on")).body.state, "pending");
   const retry = await applyDecision(deps, retryInput(), "on");
@@ -597,4 +597,64 @@ test("review C: a None on one link of an unfinished two-link question is recorde
   // still validated against the live question list
   const stale = setup({ openQuestions: "1. Something else?" });
   assert.equal((await applyDecision(stale.deps, input({ answers: [partial], seenOpenQuestions: "1. Something else?" }), "on")).http, 409);
+});
+
+// ---- Devin review, third round: one raw URL spelling end to end ----
+
+test("raw URLs: the card carries exactly the stored string, with no trailing slash added", () => {
+  for (const stored of ["https://alex.design", "https://Alex.Design/Work", "alex.design", "http://x.example/?a=1"]) {
+    const page = makePage(ID(1));
+    page.properties.Website = { type: "url", url: stored } as never;
+    const entry = projectReviewEntry(page, { verdict: null, manifest: [] }).entry;
+    assert.equal(entry.website, stored);
+    assert.equal(entryValue(entry, "Website"), stored);
+  }
+});
+
+test("review 4748140852: a retyped link equivalent to the stored one needs no patch, and the confirmation logs the stored string", async () => {
+  const { fake, deps } = setup();
+  fake.edit(ID(1), "Website", { type: "url", url: "https://alex.design" });
+  const fields = buildEditSchema(SCHEMA.properties);
+  const original = projectReviewEntry(fake.page(ID(1)), { verdict: null, manifest: [] }).entry;
+  const gate = { ...JUDGMENT, Website: "alex.design/" };
+  const edits = editPayload(fields, original, gate);
+  assert.ok(!("Website" in edits), "same link, no edit");
+  const seen = confirmSeen(fields, original, gate, "Website");
+  assert.equal(seen, "https://alex.design");
+  const out = await applyDecision(deps, input({ edits, base: shown(Object.keys(edits)), confirmations: [{ field: "Website", value: seen as string }] }), "on");
+  assert.equal(out.body.state, "saved");
+  assert.equal(fake.page(ID(1)).properties.Website.url, "https://alex.design");
+  assert.deepEqual(logOf(fake).decisions.get(DECISION(1))!.confirmed, [{ field: "Website", value: "https://alex.design" }]);
+});
+
+test("review 4748140671: clearing a prefilled link and pressing None sends the clear, records the None and leaves the question open", async () => {
+  const q = "1. Website and Instagram links?";
+  const { fake, deps } = setup({ openQuestions: q });
+  fake.edit(ID(1), "Website", { type: "url", url: "https://dead.example" });
+  const fields = buildEditSchema(SCHEMA.properties);
+  const original = projectReviewEntry(fake.page(ID(1)), { verdict: null, manifest: [] }).entry;
+  const pressed = pressNone({ values: {}, none: [] }, 0, "Website");
+  assert.deepEqual(pressed.none, ["0:Website"]);
+  assert.equal(pressed.values.Website, "", "an explicit empty draft survives, so the clear is not lost");
+  const edits = editPayload(fields, original, { ...JUDGMENT, ...pressed.values });
+  assert.equal(edits.Website, null);
+  const partial = { questionIndex: 0, question: "Website and Instagram links?", answer: "None (partial)", none: ["Website"], partial: true };
+  const out = await applyDecision(deps, input({ edits, base: { ...shown(Object.keys(JUDGMENT)), Website: "https://dead.example" }, answers: [partial], seenOpenQuestions: q }), "on");
+  assert.equal(out.body.state, "saved");
+  assert.equal(fake.page(ID(1)).properties.Website.url, null);
+  assert.equal(fake.page(ID(1)).properties.Instagram.url, null, "the untouched link is untouched");
+  assert.deepEqual(logOf(fake).decisions.get(DECISION(1))!.none, ["Website"]);
+  assert.equal(plainOf(fake, "Open Questions"), q);
+});
+
+test("urlEquivalent: scheme and host ignore case, a bare origin may have a trailing slash, nothing else is loosened", async () => {
+  const { urlEquivalent } = await import("./live/review-schema");
+  assert.equal(urlEquivalent("https://alex.design", "https://alex.design/"), true);
+  assert.equal(urlEquivalent("HTTPS://Alex.Design", "https://alex.design"), true);
+  assert.equal(urlEquivalent("https://alex.design/work", "https://alex.design/work/"), false);
+  assert.equal(urlEquivalent("https://alex.design/Work", "https://alex.design/work"), false);
+  assert.equal(urlEquivalent("https://alex.design", "http://alex.design"), false);
+  assert.equal(urlEquivalent("https://alex.design?a=1", "https://alex.design/?a=1"), false);
+  assert.equal(urlEquivalent(null, ""), true);
+  assert.equal(urlEquivalent("https://a.com", null), false);
 });

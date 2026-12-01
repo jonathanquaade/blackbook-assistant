@@ -68,6 +68,14 @@ const url = (property?: NotionProperty) => {
     return null;
   }
 };
+/** The stored string, exactly. The writeback path (baselines, confirmations, before/after) must never see a re-spelled link. */
+const rawUrl = (property?: NotionProperty) => {
+  const value = property?.url;
+  if (typeof value !== "string" || !value.trim()) return null;
+  const text = value.trim();
+  // Any scheme other than http(s) (javascript:, data:, ...) is never carried.
+  return /^https?:\/\//i.test(text) || !/^[a-z][a-z0-9+.-]*:/i.test(text) ? value : null;
+};
 const host = (value: string | null) => {
   try {
     return value ? new URL(value).hostname.replace(/^www\./, "") : null;
@@ -114,9 +122,9 @@ export function projectReviewEntry(
     employer: employerId ? employerNames[employerId] : null,
     employerHost: host(linkUrl),
     autonomy: select(prop(page, "Autonomy")),
-    website: url(prop(page, "Website")),
-    instagram: url(prop(page, "Instagram")),
-    linkedin: url(prop(page, "LinkedIn")),
+    website: rawUrl(prop(page, "Website")),
+    instagram: rawUrl(prop(page, "Instagram")),
+    linkedin: rawUrl(prop(page, "LinkedIn")),
     aiNotes: text(prop(page, "AI Notes")),
     openQuestions: text(prop(page, "Open Questions")),
     source: text(prop(page, "Source")),

@@ -99,6 +99,18 @@ const validUrl = (value: string) => {
   }
 };
 
+const originOf = (value: string) => {
+  const match = /^(https?):\/\/([^/?#]+)([^]*)$/i.exec(value.trim());
+  if (!match) return value.trim();
+  return `${match[1].toLowerCase()}://${match[2].toLowerCase()}${match[3] === "/" ? "" : match[3]}`;
+};
+/** Same link: scheme and host ignore case, a bare origin may carry a trailing slash. Nothing else is loosened. Keeper has the same rule. */
+export const urlEquivalent = (a: string | null | undefined, b: string | null | undefined) => {
+  const left = (a ?? "").trim();
+  const right = (b ?? "").trim();
+  return left === "" || right === "" ? left === right : originOf(left) === originOf(right);
+};
+
 /**
  * A pasted link as the page will store it: a full http(s) URL as typed, or a bare host such as
  * "linkedin.com/in/alex" with https:// added. Null when it is neither (spaces, no dot, other schemes).
@@ -133,7 +145,7 @@ export function editPayload(schema: EditField[], original: ReviewEntry, edited: 
       const raw = typeof value === "string" ? value.trim() : "";
       const text = raw ? normalizeUrl(raw) : "";
       if (text === null) continue;
-      if (!same(text || null, before)) out[field.name] = text || null;
+      if (!urlEquivalent(text, typeof before === "string" ? before : null)) out[field.name] = text || null;
     } else {
       const text = typeof value === "string" ? value : null;
       if (text !== null && !field.options.includes(text)) continue;
