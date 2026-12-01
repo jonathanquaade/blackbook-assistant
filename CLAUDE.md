@@ -347,7 +347,11 @@ Inventory:
   Vercel must run itself. It shares the contract allow-list
   (`blackbook/writeback-contract.json`) and is held to keeper parity by a test
   (`scripts/tests/test_writeback_contract.py` plus `web/src/lib/writeback-contract.test.ts`).
-  No other second write path may be added. Every metadata write also mirrors into the
+  No other second write path may be added.
+  **Fail closed:** if keeper cannot ingest a page's web decision log (no
+  `BLACKBOOK_WRITEBACK_BOT_IDS`, `KEEPER_NO_INGEST`, no Read comments on the key, any error),
+  it refuses agent writes to every field in the contract for that page. Set the bot ids
+  in `.env` wherever agents run keeper. Every metadata write also mirrors into the
   roster (roster.mirror_fields) so the roster stays in parity and its git history is
   the change log of the blackbook's metadata. Text/JSON payloads (set/ask/set-notes/
   new) accept `@path` (read the payload from a file written by the Write tool) or `-`

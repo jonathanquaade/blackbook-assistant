@@ -20,13 +20,13 @@ const LABEL: Record<Action, string> = { approve: "Approved", "request-changes": 
 /** What the server says it will do (or did) for Review decisions: shadow, a dry-run plan, or saving to Notion. */
 interface WritebackMode {
   mode: "off" | "dry" | "on";
-  pilot: string[] | null;
+  /** How many entries are in the pilot. The ids stay on the server, which answers shadow for the rest. */
+  pilotCount: number;
 }
 interface DryPlan {
   fields: { name: string; from: unknown; to: unknown }[];
   also: string[];
 }
-const normaliseId = (id: string) => id.replace(/-/g, "").toLowerCase();
 const shown = (value: unknown) => (Array.isArray(value) ? value.join(", ") : value === null || value === undefined || value === "" ? "empty" : String(value));
 function decidedLabel(decision: Decision) {
   const base = LABEL[decision.action];
@@ -91,7 +91,7 @@ export function LiveReview() {
   const busy = useRef(false);
   const undoing = useRef(false);
   const { state, update } = useQueue();
-  const [mode, setMode] = useState<WritebackMode>({ mode: "off", pilot: null });
+  const [mode, setMode] = useState<WritebackMode>({ mode: "off", pilotCount: 0 });
   const [plans, setPlans] = useState<Record<string, DryPlan>>({});
   const [syncError, setSyncError] = useState("");
 
@@ -102,7 +102,8 @@ export function LiveReview() {
       .then(setMode)
       .catch(() => undefined);
   }, []);
-  const saves = (id: string) => mode.mode === "on" && Boolean(mode.pilot?.includes(normaliseId(id)));
+  // In "on" every decision is sent; the server writes pilot entries and answers shadow (403) for the rest.
+  const saves = () => mode.mode === "on";
 
   const send = useCallback(
     async (entryId: string) => {
@@ -222,8 +223,8 @@ export function LiveReview() {
   function onDecide(action: Action, note: string, prompt?: PromptResult) {
     if (!entry) return;
     const id = entry.id;
-    update((current) => markSent(prompt ? approvePrompt(current, id, prompt) : decide(current, id, action, note), id, entry.openQuestions, saves(id)));
-    if (saves(id) || mode.mode === "dry") void send(id);
+    update((current) => markSent(prompt ? approvePrompt(current, id, prompt) : decide(current, id, action, note), id, entry.openQuestions, saves()));
+    if (saves() || mode.mode === "dry") void send(id);
     setIndex(advance(ids, index, { ...state.decisions, [entry.id]: { action, note, at: "" } }));
   }
   async function onUndo() {
@@ -284,11 +285,9 @@ export function LiveReview() {
           modeNote={
             mode.mode === "dry"
               ? "Dry run: decisions are planned against Notion, nothing is saved"
-              : saves(entry.id)
-                ? "Live: decisions save to Notion (undo is available)"
-                : mode.mode === "on"
-                  ? "Shadow mode: this entry is outside the pilot, not saved to Notion"
-                  : "Shadow mode: not saved to Notion"
+              : saves()
+                ? `Live pilot: ${mode.pilotCount} ${mode.pilotCount === 1 ? "entry saves" : "entries save"} to Notion (undo is available); all others stay shadow`
+                : "Shadow mode: not saved to Notion"
           }
           plan={plans[entry.id]}
           onSaveEdits={(edits) => update((current) => saveEdits(current, entry.id, edits))}

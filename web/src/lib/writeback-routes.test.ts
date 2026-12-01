@@ -102,7 +102,7 @@ test("mode off: 403 shadow and no Notion call at all", async () => {
     assert.deepEqual(await response.json(), { state: "shadow" });
     assert.equal((await undoRoute(post("/api/review/undo", { decisionId: DECISION(1), entryId: ID(1) }))).status, 403);
     assert.equal(fake.calls.length, 0);
-    assert.deepEqual(await (await modeRoute(get("/api/review/mode"))).json(), { mode: "off", pilot: null });
+    assert.deepEqual(await (await modeRoute(get("/api/review/mode"))).json(), { mode: "off", pilotCount: 0 });
   });
 });
 
@@ -131,6 +131,9 @@ test("mode on: only pilot ids are written; the rest stay shadow", async () => {
     const ok = await decisionRoute(post("/api/review/decision", body(1, 1)));
     assert.equal(ok.status, 200);
     assert.equal(((await ok.json()) as { state: string }).state, "saved");
+    const mode = await (await modeRoute(get("/api/review/mode"))).json();
+    assert.deepEqual(mode, { mode: "on", pilotCount: 1 });
+    assert.ok(!JSON.stringify(mode).includes(ID(1).slice(-12)), "the pilot ids are never sent to the browser");
     const undone = await undoRoute(post("/api/review/undo", { decisionId: DECISION(1), entryId: ID(1) }));
     assert.equal(((await undone.json()) as { state: string }).state, "saved");
     assert.equal((await undoRoute(post("/api/review/undo", { decisionId: DECISION(2), entryId: ID(2) }))).status, 403);

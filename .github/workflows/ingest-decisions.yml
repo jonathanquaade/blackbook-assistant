@@ -44,7 +44,7 @@ jobs:
           NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}
           BLACKBOOK_WRITEBACK_BOT_IDS: ${{ secrets.BLACKBOOK_WRITEBACK_BOT_IDS || vars.BLACKBOOK_WRITEBACK_BOT_IDS }}
         run: |
-          python3 scripts/keeper.py ingest-decisions --since 3 | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/keeper.py ingest-decisions --since 48 | tee -a "$GITHUB_STEP_SUMMARY"
           git config user.name "keeper-ingest"
           git config user.email "actions@github.com"
           git add state/provenance state/decisions state/roster
@@ -52,8 +52,14 @@ jobs:
             echo "No new decisions."
           else
             git commit -m "Ingest Review decisions $(date -u +%Y-%m-%dT%H:%M)"
+            pushed=false
             for attempt in 1 2 3; do
-              git pull --rebase origin main && git push origin HEAD:main && break
+              if git pull --rebase origin main && git push origin HEAD:main; then pushed=true; break; fi
+              git rebase --abort 2>/dev/null || true
               sleep $((attempt * 5))
             done
+            if [ "$pushed" != true ]; then
+              echo "Could not push the ingested provenance to main after 3 attempts (branch protection or a rebase conflict)." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
           fi
