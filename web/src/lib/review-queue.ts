@@ -84,6 +84,9 @@ export const decisionLocked = (state: QueueState, id: string) => {
   return sync === "pending" || sync === "saved" || sync === "failed";
 };
 
+/** The message for the undo bar when he tries to decide an entry whose decision Notion holds; null when deciding is allowed. */
+export const lockedNotice = (state: QueueState, id: string) => (decisionLocked(state, id) ? "This entry already has a decision. Undo it first to decide again." : null);
+
 export function decide(state: QueueState, id: string, action: Action, note: string, at = new Date().toISOString(), decisionId = newDecisionId()): QueueState {
   if (decisionLocked(state, id)) return state;
   const edits = state.edits[id];

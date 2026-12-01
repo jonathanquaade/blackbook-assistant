@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { NotionWriteError, writeNotion } from "./live/notion-write";
 import { approvePrompt } from "./review-approve";
-import { answerQuestion, decide, decisionPayload, emptyQueue, markSent, markSync, saveEdits, setKnow, unsyncedIds, undo, confirmField } from "./review-queue";
+import { answerQuestion, decide, lockedNotice, decisionPayload, emptyQueue, markSent, markSync, saveEdits, setKnow, unsyncedIds, undo, confirmField } from "./review-queue";
 
 const UUID = /^[0-9a-f-]{36}$/;
 
@@ -149,4 +149,12 @@ test("review 7: a decision Notion holds (pending, saved or failed) cannot be rep
   // a conflict wrote nothing, so deciding again is allowed; shadow mode (no sync state) is local only
   assert.equal(decide(sentAs("approve", "conflict"), "e1", "reject", "").decisions.e1.action, "reject");
   assert.equal(decide(decide(emptyQueue, "e1", "approve", ""), "e1", "reject", "").decisions.e1.action, "reject");
+});
+
+test("review 7: a locked attempt yields the undo-bar message, and nothing once the decision is undone", () => {
+  const saved = sentAs("approve", "saved");
+  assert.equal(lockedNotice(saved, "e1"), "This entry already has a decision. Undo it first to decide again.");
+  assert.equal(lockedNotice(undo(saved).state, "e1"), null);
+  assert.equal(lockedNotice(sentAs("approve", "conflict"), "e1"), null);
+  assert.equal(lockedNotice(emptyQueue, "e1"), null);
 });

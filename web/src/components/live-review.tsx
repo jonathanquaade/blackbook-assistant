@@ -7,7 +7,7 @@ import { editPayload, entryValue, linkHref, mergeEdits, type EditField, type Edi
 import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, confirmSeen, fieldHasValue, noneFields, noneKey, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
-import { advance, countsAsDecided, decide, decisionLocked, decisionPayload, isKnowQuestion, markSent, markSync, parseQueue, problemIds, saveEdits, undo, undoDecision, WOULD_SET, type Action, type Decision, type QueueState, type SyncState } from "@/lib/review-queue";
+import { advance, countsAsDecided, decide, decisionLocked, decisionPayload, lockedNotice, isKnowQuestion, markSent, markSync, parseQueue, problemIds, saveEdits, undo, undoDecision, WOULD_SET, type Action, type Decision, type QueueState, type SyncState } from "@/lib/review-queue";
 import { setLiveReviewCount } from "@/lib/review-count";
 import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
@@ -275,8 +275,9 @@ export function LiveReview() {
     if (!entry) return;
     const id = entry.id;
     // A decision Notion holds is replaced only after an explicit Undo, or Undo would lose its id.
-    if (decisionLocked(peek(), id)) {
-      setSyncError("This entry already has a decision. Undo it first to decide again.");
+    const notice = lockedNotice(peek(), id);
+    if (notice) {
+      setSyncError(notice);
       return;
     }
     update((current) => {
@@ -355,6 +356,7 @@ export function LiveReview() {
           }}
           decided={decided ? decidedLabel(decided, inflight.includes(entry.id)) : null}
           locked={decisionLocked(state, entry.id)}
+          onLocked={() => setSyncError(lockedNotice(peek(), entry.id) ?? "")}
           modeNote={
             mode.mode === "dry"
               ? "Dry run: decisions are planned against Notion, nothing is saved"
@@ -460,6 +462,7 @@ function LiveEntry({
   edits,
   decided,
   locked,
+  onLocked,
   answers,
   confirmed,
   know,
@@ -482,6 +485,8 @@ function LiveEntry({
   decided: string | null;
   /** A decision Notion holds: deciding again waits for an explicit Undo. */
   locked: boolean;
+  /** Shows the "Undo it first" message in the undo bar, where it stays visible (the card-local error only renders in the note dialog). */
+  onLocked: () => void;
   answers: Record<string, Answer>;
   confirmed: Record<string, Answer>;
   know?: Answer;
@@ -528,7 +533,7 @@ function LiveEntry({
   function choose(action: Action) {
     if (editing) return;
     if (locked) {
-      setError("This entry already has a decision. Undo it first to decide again.");
+      onLocked();
       return;
     }
     setError("");
