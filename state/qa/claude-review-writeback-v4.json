@@ -1,0 +1,20 @@
+{
+  "branch": "claude/review-writeback",
+  "reviewed_commits": ["a5e1ead", "258cef0", "df32f44"],
+  "date": "2026-12-01",
+  "verdict": "pass",
+  "checks": {"npm_test": "183/183 pass", "lint": "pass", "typecheck": "pass", "build": "pass", "smoke": "pass (mode 401 without credentials)", "unittest": "32 pass"},
+  "prior_findings": {"v3_1_env_override_with_empty_list": "fixed: no web read of BLACKBOOK_WRITEBACK_BOT_IDS remains (grep of web/src); allowedBotIds uses only WRITEBACK_BOT_IDS; test with empty committed list + env var gives mode off"},
+  "attacks": {
+    "live_with_empty_list": "not reachable: resolveWriteback needs normalised bot id in committed list; empty list matches nothing, errors fall to off",
+    "mode_owner_only": "yes: requireReviewer runs first; smoke confirms 401 unauthenticated",
+    "key_in_response_or_log": "no: only the bot id is returned; test asserts the key string is absent; no console logging in notion-write.ts or routes",
+    "normalisation_collision": "ids are hex uuids; lowercase and dash strip cannot collide distinct real ids. Only theoretical case is an empty or dash-only committed entry matching an empty id, which botId cannot return (undefined throws, caught to off)"
+  },
+  "findings": [
+    {"severity": "nit", "where": "scripts/tests/__pycache__/*.pyc (2 files)", "issue": "compiled bytecode committed in a5e1ead/258cef0", "fix": "git rm and gitignore __pycache__"},
+    {"severity": "nit", "where": "web/src/lib/live/access.ts:61 and scripts/keeper.py:norm_bot_id", "issue": "an empty or dash-only entry in writeback_bot_ids normalises to empty string; harmless today", "fix": "filter empty after normalising, add contract test that entries are non-empty hex"},
+    {"severity": "nit", "where": "scripts/keeper.py:739", "issue": "keeper still honours env override, so keeper may trust an id the web refuses; documented as test/local only", "fix": "optional: drop it outside tests"}
+  ],
+  "no_real_notion": true
+}
