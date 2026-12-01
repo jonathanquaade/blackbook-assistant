@@ -89,9 +89,15 @@ export const notesPrefixOk = (before: NotesAppend["before"], live: string) => {
 };
 /** Notes is unchanged since the plan: same text, nothing appended yet. */
 export const notesUnchanged = (before: NotesAppend["before"], live: string) => notesBase(live).hash === before.hash && utf8(live).length === before.bytes;
+/** The exact line is a whole line of the text, never just a piece of a longer one ("Met Sam" is not in "Met Samantha"). */
+export const hasLine = (text: string, line: string) => text === line || text.startsWith(`${line}\n`) || text.endsWith(`\n${line}`) || text.includes(`\n${line}\n`);
 /** The signed line has been appended: the old text is a prefix and the exact line follows it. */
-export const notesLanded = (n: NotesAppend, live: string, line?: string) =>
-  notesPrefixOk(n.before, live) && utf8(live).length > n.before.bytes && (line === undefined || live.includes(line));
+export const notesLanded = (n: NotesAppend, live: string, line?: string) => {
+  if (!notesPrefixOk(n.before, live) || utf8(live).length <= n.before.bytes) return false;
+  if (line === undefined) return true;
+  const tail = utf8(live).subarray(n.before.bytes).toString("utf8");
+  return (tail.startsWith("\n") ? tail.slice(1) : tail).startsWith(line);
+};
 
 export interface LogComment {
   id: string;

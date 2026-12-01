@@ -100,6 +100,21 @@ const validUrl = (value: string) => {
 };
 
 /**
+ * A pasted link as the page will store it: a full http(s) URL as typed, or a bare host such as
+ * "linkedin.com/in/alex" with https:// added. Null when it is neither (spaces, no dot, other schemes).
+ * The prompt counts a link as an answer only when this is non-null, so a draft the payload would drop
+ * can never clear a question while the field stays empty.
+ */
+export function normalizeUrl(value: string): string | null {
+  const text = value.trim();
+  if (!text) return null;
+  if (validUrl(text)) return text;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^/\s]+\.[^/\s]+:\d+(\/|$)/.test(text)) return null;
+  const guess = `https://${text.replace(/^\/\//, "")}`;
+  return /^https:\/\/[^\s/]+\.[^\s/.]+(?::\d+)?([/?#]\S*)?$/.test(guess) && validUrl(guess) ? guess : null;
+}
+
+/**
  * The local edit payload: only schema properties, only changed values, only options the schema lists.
  * Anything else is dropped, never passed through. Shadow mode: this is held client-side, never sent.
  */
@@ -115,8 +130,9 @@ export function editPayload(schema: EditField[], original: ReviewEntry, edited: 
       // Values already on the page that are not in the schema stay as they were; they cannot be offered.
       if (!same(list, (before as string[]).filter((item) => field.options.includes(item)))) out[field.name] = [...list, ...kept];
     } else if (field.kind === "url") {
-      const text = typeof value === "string" ? value.trim() : "";
-      if (text && !validUrl(text)) continue;
+      const raw = typeof value === "string" ? value.trim() : "";
+      const text = raw ? normalizeUrl(raw) : "";
+      if (text === null) continue;
       if (!same(text || null, before)) out[field.name] = text || null;
     } else {
       const text = typeof value === "string" ? value : null;

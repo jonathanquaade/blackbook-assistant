@@ -50,6 +50,7 @@ const get = (url: string, authorization: string | null = auth()) =>
 
 const body = (n = 1, d = 1, over: Record<string, unknown> = {}) => ({
   decisionId: DECISION(d), entryId: ID(n), action: "approve", note: "", edits: { Rating: "5", Familiarity: "Met or spoken", "Worked Together": "Once", "Work With?": "Yes" },
+  base: { Rating: null, Familiarity: "Don't know them", "Worked Together": "Never", "Work With?": "Unvetted" },
   seenOpenQuestions: "", answers: [], confirmations: [], know: "", ...over,
 });
 

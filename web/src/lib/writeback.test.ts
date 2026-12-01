@@ -4,13 +4,21 @@ import { toBundledEntry } from "./live/build-bundle";
 import { chunkText, encodeRecord, parseLog } from "./live/decision-log";
 import { createEligibilityChecker } from "./live/eligibility";
 import { projectPage, readEligibility } from "./live/projection";
+import { projectReviewEntry } from "./live/review";
+import { entryValue } from "./live/review-schema";
 import { applyDecision, applyUndo, londonDate, planDecision, type DecisionInput } from "./live/writeback";
 import { applyEligibility } from "./live/service";
 import { BOT, createFakeNotion, DECISION, FOREIGN, ID, makePage, SCHEMA, type PageOptions } from "./writeback-fake";
 
 const JUDGMENT = { Rating: "5", Familiarity: "Met or spoken", "Worked Together": "Once", "Work With?": "Yes" };
+/** What the card showed for each edited field: the default fake page, unless a test says otherwise. */
+const shown = (names: string[], options: PageOptions = {}) => {
+  const entry = projectReviewEntry(makePage(ID(1), options), { verdict: null, manifest: [] }).entry;
+  return Object.fromEntries(names.map((name) => [name, entryValue(entry, name)]));
+};
 function input(over: Partial<DecisionInput> = {}, n = 1, d = 1): DecisionInput {
-  return { decisionId: DECISION(d), entryId: ID(n), action: "approve", note: "", edits: { ...JUDGMENT }, seenOpenQuestions: "", answers: [], confirmations: [], know: "", ...over };
+  const edits = over.edits ?? { ...JUDGMENT };
+  return { decisionId: DECISION(d), entryId: ID(n), action: "approve", note: "", edits, base: shown(Object.keys(edits)), seenOpenQuestions: "", answers: [], confirmations: [], know: "", ...over };
 }
 const setup = (options: PageOptions = {}, n = 1) => {
   const fake = createFakeNotion([makePage(ID(n), options)]);
@@ -148,7 +156,7 @@ test("reject writes only the status, plus the reason when one is given, and igno
 test("a None answer keeps the link empty and is logged for agents", async () => {
   const q = "1. LinkedIn?";
   const { fake, deps } = setup({ openQuestions: q });
-  await applyDecision(deps, input({ answers: [{ questionIndex: 0, question: "LinkedIn?", answer: "None" }], seenOpenQuestions: q }), "on");
+  await applyDecision(deps, input({ answers: [{ questionIndex: 0, question: "LinkedIn?", answer: "None", none: ["LinkedIn"] }], seenOpenQuestions: q }), "on");
   assert.equal(fake.page(ID(1)).properties.LinkedIn.url, null);
   const record = logOf(fake).decisions.get(DECISION(1))!;
   assert.deepEqual(record.none, ["LinkedIn"]);
@@ -157,7 +165,7 @@ test("a None answer keeps the link empty and is logged for agents", async () => 
 
 test("confirmed fields are logged with the value he confirmed, without a write when unchanged", async () => {
   const { fake, deps } = setup({ capabilities: ["Brand identity"] });
-  await applyDecision(deps, input({ confirmations: [{ field: "Capabilities" }, { field: "Nope" }] }), "on");
+  await applyDecision(deps, input({ confirmations: [{ field: "Capabilities", value: ["Brand identity"] }, { field: "Nope", value: null }] }), "on");
   const record = logOf(fake).decisions.get(DECISION(1))!;
   assert.deepEqual(record.confirmed, [{ field: "Capabilities", value: ["Brand identity"] }]);
   assert.ok(!("Capabilities" in record.after));
@@ -273,8 +281,9 @@ test("forged or foreign comments are ignored", async () => {
 });
 
 test("undo restores every value, the status and the date; it is idempotent; it refuses when Notion changed", async () => {
+  const rated3 = shown(Object.keys(JUDGMENT), { rating: "3" });
   const { fake, deps } = setup({ openQuestions: "1. Rating?\n2. Other?", rating: "3" });
-  await applyDecision(deps, input({ answers: [{ questionIndex: 0, question: "Rating?", answer: "5" }], seenOpenQuestions: "1. Rating?\n2. Other?" }), "on");
+  await applyDecision(deps, input({ answers: [{ questionIndex: 0, question: "Rating?", answer: "5" }], seenOpenQuestions: "1. Rating?\n2. Other?", base: rated3 }), "on");
   assert.equal(plainOf(fake, "Open Questions"), "1. Other?");
   const undo = await applyUndo(deps, { decisionId: DECISION(1), entryId: ID(1) });
   assert.equal(undo.body.state, "saved");
@@ -287,7 +296,7 @@ test("undo restores every value, the status and the date; it is idempotent; it r
   assert.equal((await applyUndo(deps, { decisionId: DECISION(1), entryId: ID(1) })).body.state, "saved");
   assert.equal(fake.calls.filter((call) => call.verb === "patchPage").length, patches);
   // a retry of the undone decision does not resurrect it
-  assert.equal((await applyDecision(deps, input({ answers: [{ questionIndex: 0, question: "Rating?", answer: "5" }], seenOpenQuestions: "1. Rating?\n2. Other?" }), "on")).http, 409);
+  assert.equal((await applyDecision(deps, input({ answers: [{ questionIndex: 0, question: "Rating?", answer: "5" }], seenOpenQuestions: "1. Rating?\n2. Other?", base: rated3 }), "on")).http, 409);
 
   const changed = setup();
   await applyDecision(changed.deps, input(), "on");
@@ -452,4 +461,94 @@ test("an emoji at the chunk edge survives the decision log and Open Questions ro
   assert.ok(String(record.after["Open Questions"]).includes("😀"));
   const edge = encodeRecord({ v: 1, kind: "undo", decisionId: "x".repeat(1880) + "😀😀", entryId: "e", at: "t" });
   assert.ok(edge.every((item) => !loneSurrogate.test(item.text.content) && item.text.content.length <= 1900));
+});
+
+// ---- Devin review findings on PR 14 ----
+
+const patchOf = (fake: ReturnType<typeof createFakeNotion>) => fake.writes().length;
+
+test("review 2: Looks right confirms the value he saw, not whatever the page holds now", async () => {
+  const { fake, deps } = setup({ capabilities: ["Web design"] });
+  // an agent changed the flagged field after the card loaded
+  fake.edit(ID(1), "Capabilities", { type: "multi_select", multi_select: [{ name: "Brand identity" }] });
+  const out = await applyDecision(deps, input({ confirmations: [{ field: "Capabilities", value: ["Web design"] }] }), "on");
+  assert.equal(out.http, 409);
+  assert.equal(patchOf(fake), 0);
+  assert.equal(status(fake), "Needs Review");
+  assert.equal(fake.comments(ID(1)).length, 0, "nothing logged, so nothing is locked");
+  // the value he saw is still the live value: confirmed as before
+  const ok = setup({ capabilities: ["Web design"] });
+  await applyDecision(ok.deps, input({ confirmations: [{ field: "Capabilities", value: ["Web design"] }] }), "on");
+  assert.deepEqual(logOf(ok.fake).decisions.get(DECISION(1))!.confirmed, [{ field: "Capabilities", value: ["Web design"] }]);
+});
+
+test("review 2: confirming an edit made in the prompt checks the submitted replacement", async () => {
+  const { fake, deps } = setup({ capabilities: ["Brand identity"] });
+  const edits = { ...JUDGMENT, Capabilities: ["Web design"] };
+  const out = await applyDecision(deps, input({ edits, confirmations: [{ field: "Capabilities", value: ["Typography"] }] }), "on");
+  assert.equal(out.http, 409);
+  assert.equal(patchOf(fake), 0);
+  const ok = await applyDecision(setup({ capabilities: ["Brand identity"] }).deps, input({ edits, confirmations: [{ field: "Capabilities", value: ["Web design"] }] }), "on");
+  assert.equal(ok.body.state, "saved");
+});
+
+test("review 3: None is per question AND field, so one None never locks the other empty link", async () => {
+  const q = "1. Instagram and LinkedIn links?";
+  const answer = { questionIndex: 0, question: "Instagram and LinkedIn links?", answer: "Instagram: None" };
+  const { fake, deps } = setup({ openQuestions: q });
+  const out = await applyDecision(deps, input({ answers: [{ ...answer, none: ["Instagram"] }], seenOpenQuestions: q }), "on");
+  assert.equal(out.body.state, "saved");
+  assert.deepEqual(logOf(fake).decisions.get(DECISION(1))!.none, ["Instagram"]);
+  // a bare "None" text with no field list marks nothing absent
+  const bare = setup({ openQuestions: q });
+  await applyDecision(bare.deps, input({ answers: [{ ...answer, answer: "None" }], seenOpenQuestions: q }), "on");
+  assert.deepEqual(logOf(bare.fake).decisions.get(DECISION(1))!.none, []);
+  // a field the question does not name, a non-link field, or a link that has a value is refused
+  for (const none of [["Website"], ["Rating"], ["Nope"]]) {
+    const refused = setup({ openQuestions: q });
+    const result = await applyDecision(refused.deps, input({ answers: [{ ...answer, none }], seenOpenQuestions: q }), "on");
+    assert.equal(result.http, 400, none.join());
+    assert.equal(refused.fake.writes().length, 0);
+  }
+  const filled = setup({ openQuestions: q, linkedin: "https://linkedin.com/in/x" });
+  filled.fake.edit(ID(1), "Instagram", { type: "url", url: "https://instagram.com/x" });
+  assert.equal((await applyDecision(filled.deps, input({ answers: [{ ...answer, none: ["Instagram"] }], seenOpenQuestions: q }), "on")).http, 409);
+});
+
+test("review 4: a shorter correction the same day is appended, not skipped as a substring of the undone line", async () => {
+  const { fake, deps } = setup({ notes: "Mine." });
+  await applyDecision(deps, input({ know: "Met Samantha" }), "on");
+  assert.equal((await applyUndo(deps, { decisionId: DECISION(1), entryId: ID(1) })).body.state, "saved");
+  const out = await applyDecision(deps, input({ know: "Met Sam" }, 1, 2), "on");
+  assert.equal(out.body.state, "saved");
+  assert.equal(status(fake), "Verified");
+  assert.equal(plainOf(fake, "Notes"), "Mine.\nJonathan 2026-12-01 (Blackbook): Met Samantha\nJonathan 2026-12-01 (Blackbook): Met Sam");
+  // and a retry of that second decision confirms instead of conflicting
+  assert.equal((await applyDecision(deps, input({ know: "Met Sam" }, 1, 2), "on")).body.state, "saved");
+});
+
+test("review 5: an edit based on a stale card is a conflict, never an overwrite of what changed in Notion", async () => {
+  const { fake, deps } = setup({ capabilities: ["Brand identity"] });
+  // the card loaded with [Brand identity]; someone then added Typography in Notion
+  fake.edit(ID(1), "Capabilities", { type: "multi_select", multi_select: [{ name: "Brand identity" }, { name: "Typography" }] });
+  const edits = { ...JUDGMENT, Capabilities: ["Brand identity", "Web design"] };
+  const out = await applyDecision(deps, input({ edits, base: { ...shown(Object.keys(edits)), Capabilities: ["Brand identity"] } }), "on");
+  assert.equal(out.http, 409);
+  assert.equal(patchOf(fake), 0);
+  assert.equal(fake.comments(ID(1)).length, 0);
+  assert.deepEqual((fake.page(ID(1)).properties.Capabilities.multi_select as { name: string }[]).map((item) => item.name), ["Brand identity", "Typography"]);
+  // a request that names no baseline for an edited field is refused
+  const missing = await applyDecision(setup().deps, input({ base: {} }), "on");
+  assert.equal(missing.http, 400);
+});
+
+test("review 5: a retry of a logged write whose fields changed in Notion meanwhile does not reapply it", async () => {
+  const { fake, deps } = setup();
+  fake.fail({ verb: "patchPage", status: 500 });
+  assert.equal((await applyDecision(deps, input(), "on")).body.state, "pending");
+  fake.edit(ID(1), "Rating", { type: "select", select: { name: "3" } });
+  const retry = await applyDecision(deps, input(), "on");
+  assert.equal(retry.http, 409);
+  assert.equal(selectOf(fake, "Rating"), "3");
+  assert.equal(status(fake), "Needs Review");
 });

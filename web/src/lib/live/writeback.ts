@@ -1,5 +1,5 @@
 import { questionFields, questionList, isMissing, REQUIRED } from "../review-approve";
-import { chunkText, encodeRecord, knowHash, notesBase, notesLanded, notesUnchanged, parseLog, sha16, type DecisionRecord, type LogComment, type LoggedAnswer, type UndoRecord, type Val } from "./decision-log";
+import { chunkText, encodeRecord, hasLine, knowHash, notesBase, notesLanded, notesUnchanged, parseLog, sha16, type DecisionRecord, type LogComment, type LoggedAnswer, type UndoRecord, type Val } from "./decision-log";
 import { projectReviewEntry } from "./review";
 import { buildEditSchema, editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "./review-schema";
 import type { NotionPage } from "./projection";
@@ -19,10 +19,13 @@ export interface DecisionInput {
   note: string;
   /** Only the values he changed (the browser's own diff); the server recomputes against the fresh page. */
   edits: EditValues;
+  /** The value each edited field had on the card the edit was made on. A mismatch with the live page is a conflict. */
+  base: EditValues;
   /** The Open Questions text the browser showed him, to detect that it changed since. */
   seenOpenQuestions: string;
-  answers: LoggedAnswer[];
-  confirmations: { field: string }[];
+  answers: (LoggedAnswer & { none?: string[] })[];
+  /** Each confirmed field with the value he was looking at; it must still be the value that would be confirmed. */
+  confirmations: { field: string; value: Val }[];
   know: string;
 }
 
@@ -129,7 +132,7 @@ export function encodeValue(type: string, value: Val): Record<string, unknown> {
 export function appendNotes(page: NotionPage, append: string): unknown[] | null {
   const existing = (page.properties["Notes"]?.rich_text as RichItem[] | undefined) ?? [];
   const plain = existing.map((item) => item.plain_text ?? "").join("");
-  if (plain.includes(append)) return null;
+  if (hasLine(plain, append)) return null;
   const keep = existing.map((item) => {
     if (item.type === "text" && item.text)
       return { type: "text", text: { content: item.text.content, link: item.text.link ?? null }, annotations: item.annotations };
@@ -190,6 +193,11 @@ export function planDecision(schema: WbSchema, page: NotionPage, input: Decision
 
   const problem = reject ? null : editProblem(fields, original, input.edits);
   if (problem) return bad(problem);
+  if (!reject)
+    for (const name of Object.keys(input.edits)) {
+      if (!(name in input.base)) return bad(`Missing the value ${name} was edited from.`);
+      if (!sameValue(entryValue(original, name) as Val, input.base[name] as Val)) return conflict(`${name} changed in Notion since this card loaded. Review the entry again.`);
+    }
   const changed = reject ? {} : editPayload(fields, original, input.edits);
   const merged = mergeEdits(original, changed);
 
@@ -241,18 +249,29 @@ export function planDecision(schema: WbSchema, page: NotionPage, input: Decision
     after["Status Last Verified"] = date;
   }
 
-  // URL fields answered "None" stay empty; agents are told not to search or ask again.
+  // URL fields he marked None (per question AND field) stay empty; agents are told not to search or ask again.
   const none: string[] = [];
-  for (const answer of logged)
-    if (answer.answer.trim().toLowerCase() === "none" && answer.questionIndex !== null)
-      for (const field of questionFields(answer.question, fields))
-        if (field.kind === "url" && !entryValue(merged, field.name) && !none.includes(field.name)) none.push(field.name);
+  for (const answer of input.answers) {
+    if (reject || answer.questionIndex === null) continue;
+    for (const name of answer.none ?? []) {
+      const field = fields.find((candidate) => candidate.name === name);
+      if (!field || field.kind !== "url" || !questionFields(answer.question, fields).some((named) => named.name === name)) return bad(`None is not valid for ${name}.`);
+      if (entryValue(merged, name)) return conflict(`${name} has a link now. Review the entry again.`);
+      if (!none.includes(name)) none.push(name);
+    }
+  }
 
-  const confirmed = reject
-    ? []
-    : input.confirmations
-        .filter((item) => fields.some((field) => field.name === item.field))
-        .map((item) => ({ field: item.field, value: entryValue(merged, item.field) as Val }));
+  // A confirmation is of the value he saw. If the page (or his own submitted edit) says otherwise, he never confirmed it.
+  const confirmed: { field: string; value: Val }[] = [];
+  if (!reject)
+    for (const item of input.confirmations) {
+      const field = fields.find((candidate) => candidate.name === item.field);
+      if (!field) continue;
+      const shape = (value: Val | undefined): Val => (field.kind === "multi" && Array.isArray(value) ? value.filter((option) => field.options.includes(option)) : (value ?? null));
+      const now = shape(entryValue(merged, item.field) as Val);
+      if (!sameValue(shape(item.value), now)) return conflict(`${item.field} changed since he confirmed it. Review the entry again.`);
+      confirmed.push({ field: item.field, value: entryValue(merged, item.field) as Val });
+    }
 
   let notesAppend: DecisionRecord["notesAppend"] = null;
   let notesLine: string | null = null;
@@ -385,6 +404,8 @@ export async function applyDecision(deps: WbDeps, input: DecisionInput, mode: "o
           return { http: 200, body: { state: "saved", decisionId: input.decisionId, wrote: wroteNames(prior) } };
         }
         if (readValue(page, "Entry Status", "select") !== STATUS_FROM) return { http: 409, body: { state: "conflict", decisionId: input.decisionId, reason: "This entry is no longer in Needs Review." } };
+        // Never reapply a logged write over values that changed in Notion since it was planned.
+        if (!matches(prior, page, schema, "before")) return { http: 409, body: { state: "conflict", decisionId: input.decisionId, reason: "The entry changed in Notion since this decision was planned. Review the entry again." } };
         return await writeAndVerify(deps, prior, page, schema, "after", priorLine);
       }
       const notesText = richPlain(page, "Notes");

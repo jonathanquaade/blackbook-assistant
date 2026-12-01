@@ -1,4 +1,4 @@
-import type { LoggedAnswer } from "./decision-log";
+import type { LoggedAnswer, Val } from "./decision-log";
 import type { EditValues } from "./review-schema";
 import type { DecisionInput } from "./writeback";
 
@@ -26,24 +26,30 @@ export async function readBody<T>(request: Request, check: (body: unknown) => Pa
 
 export function checkDecision(body: unknown): Parsed<DecisionInput> {
   if (!obj(body)) return fail("Invalid request.");
-  const { decisionId, entryId, action, note, edits, seenOpenQuestions, answers, confirmations, know } = body;
+  const { decisionId, entryId, action, note, edits, base, seenOpenQuestions, answers, confirmations, know } = body;
   if (!str(decisionId, 64) || !UUID.test(decisionId)) return fail("Invalid request: decisionId.");
   if (!str(entryId, 64) || !PAGE_ID.test(entryId)) return fail("Invalid request: entryId.");
   if (action !== "approve" && action !== "request-changes" && action !== "reject") return fail("Invalid request: action.");
   if (!str(note ?? "", 4000)) return fail("Invalid request: note.");
   if (!str(seenOpenQuestions ?? "", 20_000)) return fail("Invalid request: seenOpenQuestions.");
   if (!str(know ?? "", 4000)) return fail("Invalid request: know.");
-  const cleanEdits: EditValues = {};
-  if (edits !== undefined) {
-    if (!obj(edits) || Object.keys(edits).length > 40) return fail("Invalid request: edits.");
-    for (const [name, value] of Object.entries(edits)) {
-      if (!str(name, 80)) return fail("Invalid request: edits.");
-      if (value === null || typeof value === "string") cleanEdits[name] = value === null ? null : value.slice(0, 2000);
-      else if (Array.isArray(value) && value.length <= 100 && value.every((item) => str(item, 200))) cleanEdits[name] = value as string[];
-      else return fail("Invalid request: edits.");
+  const values = (source: unknown): EditValues | null => {
+    const out: EditValues = {};
+    if (source === undefined) return out;
+    if (!obj(source) || Object.keys(source).length > 40) return null;
+    for (const [name, value] of Object.entries(source)) {
+      if (!str(name, 80)) return null;
+      if (value === null || typeof value === "string") out[name] = value === null ? null : value.slice(0, 2000);
+      else if (Array.isArray(value) && value.length <= 100 && value.every((item) => str(item, 200))) out[name] = value as string[];
+      else return null;
     }
-  }
-  const cleanAnswers: LoggedAnswer[] = [];
+    return out;
+  };
+  const cleanEdits = values(edits);
+  if (!cleanEdits) return fail("Invalid request: edits.");
+  const cleanBase = values(base);
+  if (!cleanBase) return fail("Invalid request: base.");
+  const cleanAnswers: (LoggedAnswer & { none?: string[] })[] = [];
   if (answers !== undefined) {
     if (!Array.isArray(answers) || answers.length > 50) return fail("Invalid request: answers.");
     for (const item of answers) {
@@ -51,21 +57,25 @@ export function checkDecision(body: unknown): Parsed<DecisionInput> {
       const index = item.questionIndex;
       if (index !== null && !(Number.isInteger(index) && (index as number) >= 0 && (index as number) < 200)) return fail("Invalid request: answers.");
       const field = obj(item.fieldSet) && str(item.fieldSet.field, 80) ? item.fieldSet.field : undefined;
-      cleanAnswers.push({ questionIndex: index as number | null, question: item.question, answer: item.answer, ...(field ? { field } : {}) });
+      const none = item.none;
+      if (none !== undefined && (!Array.isArray(none) || none.length > 10 || !none.every((name) => str(name, 80)))) return fail("Invalid request: answers.");
+      cleanAnswers.push({ questionIndex: index as number | null, question: item.question, answer: item.answer, ...(field ? { field } : {}), ...(none?.length ? { none: none as string[] } : {}) });
     }
   }
-  const cleanConfirmations: { field: string }[] = [];
+  const cleanConfirmations: { field: string; value: Val }[] = [];
   if (confirmations !== undefined) {
     if (!Array.isArray(confirmations) || confirmations.length > 40) return fail("Invalid request: confirmations.");
     for (const item of confirmations) {
       if (!obj(item) || !str(item.field, 80)) return fail("Invalid request: confirmations.");
-      cleanConfirmations.push({ field: item.field });
+      const seen = item.value;
+      if (!(seen === null || str(seen, 2000) || (Array.isArray(seen) && seen.length <= 100 && seen.every((entry) => str(entry, 200))))) return fail("Invalid request: confirmations.");
+      cleanConfirmations.push({ field: item.field, value: seen as Val });
     }
   }
   return {
     ok: true,
     value: {
-      decisionId: decisionId.toLowerCase(), entryId, action, note: (note as string | undefined) ?? "", edits: cleanEdits,
+      decisionId: decisionId.toLowerCase(), entryId, action, note: (note as string | undefined) ?? "", edits: cleanEdits, base: cleanBase,
       seenOpenQuestions: (seenOpenQuestions as string | undefined) ?? "", answers: cleanAnswers, confirmations: cleanConfirmations, know: (know as string | undefined) ?? "",
     },
   };
