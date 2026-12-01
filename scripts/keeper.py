@@ -852,6 +852,11 @@ def ingest_page(page_id, comments, live, bots, dry_run=False):
                 known['undone'] = True
                 actions.append(f'undo {did}: restored provenance for {sorted(known.get("prior", {}))}')
                 changed = prov_dirty = True
+                # Mirror the restored LIVE values of the reversed fields into the roster, explicit clears included
+                # (a cleared property is absent from `live`, so it mirrors as None). The forward decision was mirrored,
+                # so without this the roster keeps the undone status and ratings until some later sync (Devin, 2026-12-01).
+                back = {f: live.get(f) for f in known.get('prior', {}) if f not in ('Notes', 'Open Questions')}
+                if back and not dry_run: roster_mirror(page_id, back)
             elif not known:
                 ledger['decisions'][did] = {'undone': True, 'prior': {}, 'fields': []}
                 actions.append(f'undo {did}: never applied, recorded')

@@ -7,7 +7,7 @@ import { editPayload, entryValue, linkHref, mergeEdits, type EditField, type Edi
 import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, confirmSeen, fieldHasValue, noneFields, noneKey, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
-import { advance, countsAsDecided, decide, decisionLocked, decisionPayload, lockedNotice, isKnowQuestion, markSent, markSync, parseQueue, problemIds, saveEdits, undo, undoDecision, WOULD_SET, type Action, type Decision, type QueueState, type SyncState } from "@/lib/review-queue";
+import { advance, countsAsDecided, decide, decisionLocked, decisionPayload, lockedNotice, isKnowQuestion, markSent, markSync, parseQueue, problemIds, retireFinishedCycles, saveEdits, undo, undoDecision, WOULD_SET, type Action, type Decision, type QueueState, type SyncState } from "@/lib/review-queue";
 import { setLiveReviewCount } from "@/lib/review-count";
 import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
@@ -199,6 +199,8 @@ export function LiveReview() {
       const response = await fetch(`/api/review?offset=${offset}&limit=12`, { cache: "no-store" });
       if (!response.ok) throw new Error(String(response.status));
       const data = (await response.json()) as { entries: ReviewEntry[]; total: number; nextOffset: number | null };
+      // A fresh read: an entry that is back in Needs Review after being reworked starts a new review cycle.
+      update((current) => retireFinishedCycles(current, data.entries));
       setEntries((current) => [...current, ...data.entries]);
       setTotal(data.total);
       setNextOffset(data.nextOffset);
@@ -209,7 +211,7 @@ export function LiveReview() {
       busy.current = false;
       setLoading(false);
     }
-  }, []);
+  }, [update]);
 
   useEffect(() => {
     // Loads the first slice, then the next one whenever the reader is within 3 entries of the end.

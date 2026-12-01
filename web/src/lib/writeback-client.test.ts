@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { NotionWriteError, writeNotion } from "./live/notion-write";
 import { approvePrompt } from "./review-approve";
-import { answerQuestion, decide, lockedNotice, decisionPayload, emptyQueue, markSent, markSync, saveEdits, setKnow, unsyncedIds, undo, confirmField } from "./review-queue";
+import { answerQuestion, decide, decisionLocked, parseQueue, retireFinishedCycles, lockedNotice, decisionPayload, emptyQueue, markSent, markSync, saveEdits, setKnow, unsyncedIds, undo, confirmField } from "./review-queue";
 
 const UUID = /^[0-9a-f-]{36}$/;
 
@@ -157,4 +157,31 @@ test("review 7: a locked attempt yields the undo-bar message, and nothing once t
   assert.equal(lockedNotice(undo(saved).state, "e1"), null);
   assert.equal(lockedNotice(sentAs("approve", "conflict"), "e1"), null);
   assert.equal(lockedNotice(emptyQueue, "e1"), null);
+});
+
+// Devin 4753104378: a saved "Request changes" must not lock the entry forever. The entry goes to Revisit, an agent
+// reworks it and returns it to Needs Review; that fresh read starts a new review cycle. Nothing is undone.
+test("a saved change request is retired when the entry comes back to Needs Review after being edited", () => {
+  const decided = decide(emptyQueue, "e1", "request-changes", "Add interior images", "2026-12-01T10:00:00.000Z", "11111111-1111-4111-8111-111111111111");
+  const saved = markSync(decided, "e1", decided.decisions.e1.id!, "saved");
+  assert.equal(decisionLocked(saved, "e1"), true);
+  assert.equal(decide(saved, "e1", "approve", ""), saved, "locked while the page is still waiting on the agent");
+  const entry = (id: string, lastEdited: string) => ({ id, lastEdited });
+  // a fresh read that does not show the entry, or shows it unedited since the save (stale), changes nothing
+  assert.equal(retireFinishedCycles(saved, [entry("e2", "2026-12-02T00:00:00.000Z")]), saved);
+  assert.equal(retireFinishedCycles(saved, [entry("e1", "2026-12-01T09:59:00.000Z")]), saved);
+  // the page is back in Needs Review and was edited after the decision was saved: new cycle
+  const back = retireFinishedCycles(saved, [entry("e1", "2099-01-01T00:00:00.000Z")]);
+  assert.equal(back.decisions.e1, undefined);
+  assert.deepEqual(back.history, []);
+  // survives a reload (the queue is persisted as JSON), and deciding again works
+  const reloaded = parseQueue(JSON.stringify(back));
+  assert.equal(decisionLocked(reloaded, "e1"), false);
+  const again = decide(reloaded, "e1", "approve", "", "2026-12-03T10:00:00.000Z");
+  assert.equal(again.decisions.e1.action, "approve");
+  // only saved decisions retire: a pending or failed one may still be in Notion's log
+  for (const sync of ["pending", "failed"] as const) {
+    const held = markSync(decided, "e1", decided.decisions.e1.id!, sync);
+    assert.equal(retireFinishedCycles(held, [entry("e1", "2099-01-01T00:00:00.000Z")]), held, sync);
+  }
 });

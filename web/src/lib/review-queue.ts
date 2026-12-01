@@ -19,6 +19,8 @@ export interface Decision {
   /** Undefined in shadow mode (never sent). */
   sync?: SyncState;
   syncNote?: string;
+  /** When the server confirmed the save (browser clock); a later edit of the page can mean a new review cycle. Older decisions fall back to `at`. */
+  savedAt?: string;
   /** The Open Questions text he was looking at, so the server can tell if it changed since. */
   seen?: string;
   /** The value each edited field had on the card the edits were made from; the server refuses the edit if Notion moved on. */
@@ -232,7 +234,30 @@ export function markSync(state: QueueState, entryId: string, decisionId: string,
   const { sync: _sync, syncNote: _note, ...rest } = current;
   void _sync;
   void _note;
-  return { ...state, decisions: { ...state.decisions, [entryId]: { ...rest, ...(sync ? { sync } : {}), ...(syncNote ? { syncNote } : {}) } } };
+  const savedAt = sync === "saved" ? new Date().toISOString() : undefined;
+  return { ...state, decisions: { ...state.decisions, [entryId]: { ...rest, ...(sync ? { sync } : {}), ...(syncNote ? { syncNote } : {}), ...(savedAt ? { savedAt } : {}) } } };
+}
+
+/**
+ * A saved decision belongs to one review cycle. "Request changes" sends the entry to Revisit; an agent reworks it and
+ * returns it to Needs Review, but the old decision would still lock it here (and Undo refuses, the page no longer
+ * matches its snapshots). So when a FRESH server read lists the entry (the queue holds only Needs Review entries) and its
+ * last-edited time is after the decision was saved, that is a new cycle: drop the local decision and its lock. Nothing
+ * is undone and nothing is sent. Stale reads (not edited since the save) and unconfirmed decisions are left alone.
+ */
+export function retireFinishedCycles(state: QueueState, fresh: { id: string; lastEdited: string }[]): QueueState {
+  const retired = fresh.filter((entry) => {
+    const decision = state.decisions[entry.id];
+    if (decision?.sync !== "saved") return false;
+    const edited = Date.parse(entry.lastEdited);
+    const saved = Date.parse(decision.savedAt ?? decision.at);
+    return Number.isFinite(edited) && Number.isFinite(saved) && edited > saved;
+  });
+  if (retired.length === 0) return state;
+  const gone = new Set(retired.map((entry) => entry.id));
+  const decisions = { ...state.decisions };
+  for (const id of gone) delete decisions[id];
+  return { ...state, decisions, history: state.history.filter((id) => !gone.has(id)) };
 }
 
 /** Decisions still waiting for Notion to confirm (pending or failed), oldest first. */

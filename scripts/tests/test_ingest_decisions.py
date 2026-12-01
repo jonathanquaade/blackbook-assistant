@@ -102,6 +102,32 @@ class Ingest(Base):
         self.assertNotIn('Familiarity', fields)
         self.assertTrue(keeper.read_ledger(PAGE)['decisions'][D1]['undone'])
 
+    def test_undo_of_an_ingested_decision_mirrors_the_restored_values_into_the_roster(self):
+        # Devin 4753104652: the forward ingest mirrored the approval into the roster, the undo must mirror it back,
+        # explicit clears included. Dry runs write nothing.
+        import roster
+        roster_dir = os.path.join(self.tmp.name, 'roster'); os.makedirs(roster_dir)
+        for name, value in (('DESIGNERS', os.path.join(roster_dir, 'designers.jsonl')), ('STUDIOS', os.path.join(roster_dir, 'studios.jsonl')), ('TENURES', os.path.join(roster_dir, 'tenures.jsonl'))):
+            p = mock.patch.object(roster, name, value); p.start(); self.addCleanup(p.stop)
+        env = mock.patch.dict(os.environ, {'KEEPER_NO_MIRROR': ''}); env.start(); self.addCleanup(env.stop)
+        mock.patch.object(keeper, 'ENV', {}).start(); self.addCleanup(mock.patch.stopall)
+        row = lambda: roster.find_designer(notion_page_id=PAGE)
+        undo = comment({'v': 1, 'kind': 'undo', 'decisionId': D1, 'entryId': PAGE, 'at': 'y'})
+        self.ingest([comment(decision())])
+        self.assertEqual((row()['Entry Status'], row()['status'], row()['Rating']), ('Verified', 'Verified', '5'))
+        undone = dict(LIVE, Familiarity="Don't know them", **{'Entry Status': 'Needs Review', 'Status Last Verified': None})
+        del undone['Rating']  # cleared in Notion: entry_dict omits empty properties
+        before = open(roster.DESIGNERS).read()
+        self.ingest([comment(decision()), undo], undone, dry=True)
+        self.assertEqual(open(roster.DESIGNERS).read(), before, 'a dry run never touches the roster')
+        self.ingest([comment(decision()), undo], undone)
+        self.assertEqual((row()['Entry Status'], row()['status'], row()['Familiarity']), ('Needs Review', 'Needs Review', "Don't know them"))
+        self.assertIsNone(row()['Rating'])
+        self.assertIsNone(row()['Status Last Verified'])
+        after = open(roster.DESIGNERS).read()
+        self.ingest([comment(decision()), undo], undone)  # the ledger makes the next pass a no-op
+        self.assertEqual(open(roster.DESIGNERS).read(), after)
+
     def test_undo_in_the_same_run_means_the_decision_is_never_applied(self):
         undo = comment({'v': 1, 'kind': 'undo', 'decisionId': D1, 'entryId': PAGE, 'at': 'y'})
         self.ingest([comment(decision()), undo])
