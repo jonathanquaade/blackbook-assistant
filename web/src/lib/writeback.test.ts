@@ -316,7 +316,7 @@ test("dry mode plans the diff and calls no write verb", async () => {
   assert.deepEqual(fake.calls.map((call) => call.verb).sort(), ["getPage"]);
   const text = JSON.stringify(out.body);
   assert.ok(!text.includes("PRIVATE NOTE") && !text.includes("Met her once") && !text.includes("private@example.com"));
-  assert.ok(text.includes("Notes: one signed line appended"));
+  assert.ok(text.includes("Notes +1 line"));
 });
 
 test("responses never carry Notes, before-values, Day Rate or Email", async () => {

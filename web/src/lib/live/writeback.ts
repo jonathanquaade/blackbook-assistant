@@ -320,7 +320,7 @@ async function exclusive<T>(entryId: string, job: () => Promise<T>): Promise<T> 
   }
 }
 
-const pending = (decisionId: string, reason = "Notion could not be reached. Retry."): Outcome => ({ http: 200, body: { state: "pending", decisionId, reason } });
+const pending = (decisionId: string, reason = "Notion could not be reached"): Outcome => ({ http: 200, body: { state: "pending", decisionId, reason } });
 
 const statusOf = (error: unknown) => (typeof (error as { status?: unknown })?.status === "number" ? (error as { status: number }).status : 0);
 const definitive = (error: unknown) => {
@@ -353,12 +353,12 @@ async function writeAndVerify(deps: WbDeps, record: DecisionRecord, page: Notion
   try {
     live = await deps.notion.getPage(record.entryId);
   } catch {
-    return { http: 200, body: { state: "pending", decisionId: record.decisionId, reason: "Saved state could not be confirmed. Retry." } };
+    return { http: 200, body: { state: "pending", decisionId: record.decisionId, reason: "the save could not be confirmed" } };
   }
   deps.invalidate?.(record.entryId);
   // The read-back also proves the old Notes text is still an exact prefix of what is now there.
   if (matches(record, live, schema, values, values === "after" ? notesLine : undefined)) return { http: 200, body: { state: "saved", decisionId: record.decisionId, wrote: wroteNames(record) } };
-  return { http: 200, body: { state: refused ? "failed" : "pending", decisionId: record.decisionId, reason: "Notion did not take the change. Retry." } };
+  return { http: 200, body: { state: refused ? "failed" : "pending", decisionId: record.decisionId, reason: "Notion did not take the change" } };
 }
 
 /** Applies (mode on) or only plans (mode dry) the owner's decision. Never throws. */
@@ -414,10 +414,10 @@ function dryPlan(record: DecisionRecord, schema: WbSchema): DryPlan {
     action: record.action,
     fields: Object.keys(record.after).filter((name) => editable.includes(name)).map((name) => ({ name, from: record.before[name] ?? null, to: record.after[name] })),
     also: [
-      `Entry Status: ${record.after["Entry Status"]}`,
-      ...(record.after["Status Last Verified"] ? [`Status Last Verified: ${record.after["Status Last Verified"]}`] : []),
-      ...("Open Questions" in record.after ? ["Open Questions: rewritten"] : []),
-      ...(record.notesAppend ? ["Notes: one signed line appended"] : []),
+      `${record.after["Entry Status"]}`,
+      ...(record.after["Status Last Verified"] ? [`Status Last Verified ${record.after["Status Last Verified"]}`] : []),
+      ...("Open Questions" in record.after ? ["Open Questions rewritten"] : []),
+      ...(record.notesAppend ? ["Notes +1 line"] : []),
     ],
     none: record.none,
     confirmed: record.confirmed.map((item) => item.field),
@@ -443,7 +443,7 @@ export async function applyUndo(deps: WbDeps, input: { decisionId: string; entry
           try {
             await deps.notion.createComment(record.entryId, encodeRecord(undo));
           } catch {
-            return pending(record.decisionId, "The undo was applied but not logged. Retry.");
+            return pending(record.decisionId, "The undo was applied but not logged");
           }
         }
         deps.invalidate?.(record.entryId);
