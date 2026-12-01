@@ -727,7 +727,9 @@ def contract_bot_ids():
 
 def trusted_bot_ids(extra=None):
     """Ids of the web app's write integration: the committed list plus the optional env override
-    BLACKBOOK_WRITEBACK_BOT_IDS. Only comments authored by these are believed: anyone with page access
+    BLACKBOOK_WRITEBACK_BOT_IDS. The COMMITTED list (blackbook/writeback-contract.json) is the source of truth:
+    the web app trusts only that list and has no env override; the keeper override exists for tests and
+    local runs and must never be used to trust an id the web would refuse. Only comments authored by these are believed: anyone with page access
     can add a comment, so an unlisted author is ignored (forged log)."""
     raw = (ENV.get('BLACKBOOK_WRITEBACK_BOT_IDS') or os.environ.get('BLACKBOOK_WRITEBACK_BOT_IDS') or '')
     ids = {x.strip() for x in raw.split(',') if x.strip()} | set(contract_bot_ids())

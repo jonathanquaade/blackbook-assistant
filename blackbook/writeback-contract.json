@@ -29,5 +29,5 @@
   },
   "timezone": "Europe/London",
   "writeback_bot_ids": [],
-  "writeback_bot_ids_note": "Notion user ids of the web write integration (GET /v1/users/me with NOTION_WRITE_API_KEY). Not secret. Empty means no writeback can have happened, so keeper's fail-closed gate stays open. The web server refuses BLACKBOOK_WRITEBACK=1 unless its own bot id is listed here (or in the optional env override BLACKBOOK_WRITEBACK_BOT_IDS), so writeback can never be live without keeper knowing whose log comments to trust."
+  "writeback_bot_ids_note": "Notion user ids of the web write integration (GET /v1/users/me with NOTION_WRITE_API_KEY). Not secret. Empty means no writeback can have happened, so keeper's fail-closed gate stays open. The web server refuses BLACKBOOK_WRITEBACK=1 unless its own bot id is listed here (the web has no env override; this list is the only source of truth, keeper's BLACKBOOK_WRITEBACK_BOT_IDS override is for tests), so writeback can never be live without keeper knowing whose log comments to trust."
 }

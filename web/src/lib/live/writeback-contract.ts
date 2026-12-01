@@ -22,7 +22,8 @@ export const WRITEBACK_TIMEZONE = "Europe/London";
  * blackbook/writeback-contract.json (a test holds them equal). Empty until Jonathan creates the integration
  * and its id is committed; while empty, BLACKBOOK_WRITEBACK=1 is refused.
  */
-export const WRITEBACK_BOT_IDS: readonly string[] = [];
+/** The web's ONLY source of trusted bot ids (no env override). A mutable array so tests can list a fake bot. */
+export const WRITEBACK_BOT_IDS: string[] = [];
 
 /** Every Notion property the writeback may ever send, nothing else. */
 export const WRITABLE: readonly string[] = [...EDITABLE, ...OWNER_PROPERTIES];

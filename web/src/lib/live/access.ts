@@ -52,11 +52,12 @@ export function writebackConfig(): WritebackConfig {
 export const pilotAllows = (config: WritebackConfig, pageId: string) =>
   config.mode === "dry" || Boolean(config.pilot?.includes(normaliseId(pageId)));
 
-/** Committed bot ids plus the optional env override BLACKBOOK_WRITEBACK_BOT_IDS. */
-export const allowedBotIds = () => [
-  ...WRITEBACK_BOT_IDS,
-  ...(liveSetting("BLACKBOOK_WRITEBACK_BOT_IDS") ?? "").split(",").map((id) => id.trim()).filter(Boolean),
-];
+/**
+ * The web trusts ONLY the committed writeback_bot_ids (blackbook/writeback-contract.json, mirrored in
+ * writeback-contract.ts). There is no env override on the web side: a deploy setting must not be able to
+ * widen who may write. `committed` is a parameter for tests only.
+ */
+export const allowedBotIds = (committed: readonly string[] = WRITEBACK_BOT_IDS) => [...committed];
 
 /**
  * writebackConfig() plus the bot-id rule: live writes (mode "on") are refused unless the write key's own bot
@@ -64,11 +65,11 @@ export const allowedBotIds = () => [
  * without keeper knowing whose decision-log comments to trust. If the id cannot be read, or is not listed,
  * the mode falls back to off.
  */
-export async function resolveWriteback(botId: () => Promise<string>): Promise<WritebackConfig & { refused?: string }> {
+export async function resolveWriteback(botId: () => Promise<string>, committed: readonly string[] = WRITEBACK_BOT_IDS): Promise<WritebackConfig & { refused?: string }> {
   const config = writebackConfig();
   if (config.mode !== "on") return config;
   try {
-    if (allowedBotIds().includes(await botId())) return config;
+    if (allowedBotIds(committed).includes(await botId())) return config;
     return { mode: "off", pilot: null, refused: "The write integration's bot id is not in blackbook/writeback-contract.json." };
   } catch {
     return { mode: "off", pilot: null, refused: "The write integration could not be identified." };
