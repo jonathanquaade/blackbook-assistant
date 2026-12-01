@@ -230,6 +230,8 @@ test("a same-minute rework retires the lock, but a stale snapshot never does", (
   assert.equal(retireFinishedCycles(saved, [{ id: "e1", lastEdited: sameMinute, confirmedAt: 999_000 }]), saved);
   assert.equal(retireFinishedCycles(saved, [{ id: "e1", lastEdited: sameMinute, confirmedAt: 1_000_000 + CYCLE_SKEW_MS }]), saved);
   assert.equal(retireFinishedCycles(saved, [{ id: "e1", lastEdited: "2026-12-01T09:59:00.000Z", confirmedAt: 900_000 }]), saved);
+  // a live read on a skewed clock cannot retire it while the page's own edit time is older than the save's
+  assert.equal(retireFinishedCycles(saved, [{ id: "e1", lastEdited: "2026-12-01T09:59:00.000Z", confirmedAt: 9e12 }]), saved);
   // read live from Notion after the save and listed in Needs Review: it left the decided state and came back
   assert.equal(retireFinishedCycles(saved, [{ id: "e1", lastEdited: sameMinute, confirmedAt: 1_000_000 + CYCLE_SKEW_MS + 1 }]).decisions.e1, undefined);
   // a later edit time retires it too, with no live read
@@ -277,4 +279,21 @@ test("with storage unavailable the queue lives in memory for the tab", () => {
   tab.update((q) => saveEdits(q, "e2", { Rating: "5" }));
   assert.deepEqual(Object.keys(tab.peek().edits), ["e1", "e2"]);
   assert.deepEqual(Object.keys(createQueueStore(() => null, "k").peek().edits), []);
+});
+
+test("a write that storage refuses (quota) is kept in memory, not lost on the next read", () => {
+  const data = new Map<string, string>([["k", JSON.stringify(saveEdits(emptyQueue, "old", { Rating: "1" }))]]);
+  let full = true;
+  const storage: QueueStorage = { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => { if (full) throw new Error("QuotaExceededError"); data.set(key, value); } };
+  const tab = createQueueStore(() => storage, "k");
+  tab.update((q) => decide(q, "e1", "approve", "", "2026-12-01T10:00:00.000Z"));
+  assert.ok(tab.peek().decisions.e1, "the decision is still readable although setItem threw");
+  assert.ok(tab.peek().edits.old, "and builds on what was stored");
+  tab.update((q) => saveEdits(q, "e2", { Rating: "2" }));
+  assert.ok(tab.peek().decisions.e1, "a later write keeps it");
+  full = false; // space frees up: the next write persists everything
+  tab.update((q) => saveEdits(q, "e3", { Rating: "3" }));
+  const stored = parseQueue(data.get("k") ?? "");
+  assert.ok(stored.decisions.e1);
+  assert.deepEqual(Object.keys(stored.edits).sort(), ["e2", "e3", "old"]);
 });

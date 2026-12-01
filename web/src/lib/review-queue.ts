@@ -268,7 +268,8 @@ export function retireFinishedCycles(state: QueueState, fresh: { id: string; las
     const marker = decision.savedEdited ? Date.parse(decision.savedEdited) : NaN;
     if (Number.isFinite(marker)) {
       if (Number.isFinite(edited) && edited > marker) return true;
-      return typeof decision.savedServerAt === "number" && typeof entry.confirmedAt === "number" && entry.confirmedAt > decision.savedServerAt + CYCLE_SKEW_MS;
+      // confirmedAt and savedServerAt come from two serverless instances, so the page's own edit time must also not be older than the save's.
+      return Number.isFinite(edited) && edited >= marker && typeof decision.savedServerAt === "number" && typeof entry.confirmedAt === "number" && entry.confirmedAt > decision.savedServerAt + CYCLE_SKEW_MS;
     }
     const saved = Date.parse(decision.savedAt ?? decision.at);
     return Number.isFinite(edited) && Number.isFinite(saved) && edited > saved;
