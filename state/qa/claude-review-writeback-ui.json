@@ -1,0 +1,30 @@
+{
+  "branch": "claude/review-writeback",
+  "reviewed_commit": "8478324",
+  "scope": "UI in a real browser (Chrome, Playwright) at 390x844 and 1440x900 against next start with a stateful fake Notion; modes off (unset), dry, on (pilot ids 1 and 2). Server logic covered by another QA agent.",
+  "verdict": "fail",
+  "passed": [
+    "Mode banner reads correctly in off, dry, on, and outside-pilot; short and clear",
+    "Approve through the gate: Pending then Saved; fake Notion got exactly 1 comment, 1 PATCH, read-backs; fields Rating/Familiarity/Worked Together/Work With?/Open Questions/Entry Status/Status Last Verified/Notes",
+    "Request changes and Reject: modal records note into Open Questions; empty request-changes note blocked",
+    "Undo after Saved restores page in fake Notion (Notes signed line deliberately stays)",
+    "Retry reuses the decision id after 500, 400, timeout and mismatch; exactly one decision comment; no duplicate writes",
+    "beforeunload fires only while decisions are unsynced (real dialog observed)",
+    "Notes append adds one signed line, existing rich text and bold annotation preserved",
+    "Queue advances, rail badge 5 to 4 on decision, back to 5 on undo",
+    "No em-dashes in banner, gate, modals, error copy; no key material in server log"
+  ],
+  "findings": [
+    {"severity": "important", "where": "web/src/components/live-review.tsx decidedLabel / unsyncedIds (review-queue.ts)", "scenario": "A conflict (entry no longer in Needs Review) leaves the bar showing plain 'Approved: Test Person 1 | Undo', identical to a saved decision, no alert, no Retry. The reason is only visible by navigating back to that entry.", "evidence": "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-ui/conflict-390-01-conflict.png, conflict-390-02-entry1.png", "fix": "Show a persistent alert in the undo bar for conflict/failed, count conflicts separately."},
+    {"severity": "important", "where": "live-review.tsx decidedLabel", "scenario": "A 5xx, timeout or mismatched read-back is state pending and is labelled 'Approved (saving, retry if it stays)' forever with the reason hidden; the word Failed never appears. Only the 4xx path says 'not saved'. Pending/Saved also has no visible Saved confirmation: the bar reads 'Approved: X' in every state.", "evidence": "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-ui/fail500-390-02-entry1-label.png, timeout-390-03-entry1-label.png, A-on-390-02-pending.png, A-on-390-03-after.png", "fix": "Show Saving/Saved/Not saved text in the bar and surface syncNote for pending."},
+    {"severity": "important", "where": "live-review.tsx gate (open question + KNOW input)", "scenario": "A 'How do you know them?' open question renders twice in the gate. Answering the open-question box removes the question and logs it in the decision comment but never appends to Notes; answering the KNOW box appends to Notes but leaves the question in Open Questions. Jonathan can think his story is recorded when it is not.", "evidence": "dupq run: Open Questions after = '1. LinkedIn?', Notes unchanged; payload answers has the answer, know empty", "fix": "Treat the KNOW_QUESTION open question as the know input (one box, one outcome)."},
+    {"severity": "important", "where": "live-review.tsx undo-bar at 390px", "scenario": "With 'Retry N unsaved' shown, the Undo button is clipped off the right edge and 'N of 5' wraps to three lines.", "evidence": "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-ui/A-on-390-02-pending.png, fail400-390-02-entry1-label.png", "fix": "Wrap the bar or stack Retry above it on narrow widths."},
+    {"severity": "important", "where": "live-review.tsx plan placement", "scenario": "Dry plan appears only on the decided entry, at the bottom of the facts panel, and the queue has already advanced; Jonathan never sees it unless he navigates back and scrolls (390px: below the fold).", "evidence": "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-ui/dry-390-full.png, dry-1440-full.png", "fix": "Show the plan in the undo bar or a toast on arrival."},
+    {"severity": "important", "where": "live-review.tsx onDecide + saves()", "scenario": "In live mode an entry outside the pilot is not refused: it is saved locally only, bar says 'Approved: Test Person 3', badge drops 5 to 4, nothing sent to Notion. The explicit message exists only on the entry's side banner before deciding; afterwards only 'Approved (would set Verified)' on that entry.", "evidence": "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-ui/allow2-390-01-p3-decided.png; fake Notion saw zero writes", "fix": "Block the decision or label the bar 'not saved (outside pilot)'."},
+    {"severity": "nit", "where": "live-review.tsx onUndo", "scenario": "Copy 'Undo was not saved to Notion: No saved decision to undo.. Nothing changed here.' has a double period; also Undo on a decision whose log comment failed is impossible until Retry succeeds.", "evidence": "undocomment run"},
+    {"severity": "nit", "where": "Pending state", "scenario": "While a request is in flight the bar shows a 'Retry 1 unsaved' button (same as after failure); pressing it resends the same id, harmless but misleading."},
+    {"severity": "nit", "where": "Undo copy", "scenario": "Undo leaves the signed Notes line in Notion (by design) but the UI does not say so."}
+  ],
+  "screenshots_dir": "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-ui",
+  "no_real_notion": true
+}

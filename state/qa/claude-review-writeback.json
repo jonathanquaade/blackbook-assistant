@@ -1,0 +1,33 @@
+{
+  "branch": "claude/review-writeback",
+  "head": "8478324",
+  "date": "2026-12-01",
+  "stage": "SPEC stage 3 (approved by Jonathan 2026-12-01)",
+  "verdict": "fail",
+  "checks": {
+    "npm ci": "pass", "npm test": "pass (176/176)", "lint": "pass", "typecheck": "pass", "build": "pass", "smoke": "pass",
+    "python unittest scripts/tests": "pass (20)",
+    "contract parity mutation": "real: editing the JSON fails 1 python and 2 web tests; removing keeper's Verified guard fails the python test",
+    "next start probes": "no creds 401, wrong creds 401, mode off 403 (also off with key but no ids), dry 200 plan/pending and undo 403, on+allowlist, bad action 400, 70KB body 413, GET 405; no secrets in server logs"
+  },
+  "findings": [
+    {"severity": "blocking", "where": "scripts/keeper.py cmd_revert_decision (~line 870), .claude/settings.json:5, CLAUDE.md:343", "scenario": "revert-decision writes judgment fields, Entry Status and Status Last Verified straight to Notion via api() with no guard(), and python3 scripts/keeper.py:* is a standing unattended allow, so any agent or routine can run it (--force skips the changed-since check). This contradicts ruling 1 (only an owner button press, no agent) and the CLAUDE.md amendment does not sanction it; the docstring calls it 'the one keeper path allowed to write judgment fields'.", "fix": "Remove it, or make it human-gated (settings ask list, refuse in non-TTY or without an explicit --i-am-jonathan style confirm) and amend CLAUDE.md item 2 to say exactly that Jonathan runs it by hand. Default to Undo in the web app."},
+    {"severity": "important", "where": "scripts/keeper.py auto_ingest (~line 818)", "scenario": "Guard fails open: with BLACKBOOK_WRITEBACK_BOT_IDS unset, KEEPER_NO_INGEST set, or the Keeper key lacking Read comments (403 becomes a stderr warning), keeper set/status/ask does not learn that Jonathan set Rating via the web, so an agent can overwrite a web-set value before the hourly ingest.", "fix": "When any comment ids exist but ingest could not run, fail closed for judgment fields; or have the guard read the live decision log; document the required env in the agent setup."},
+    {"severity": "important", "where": "web/src/lib/live/writeback.ts:233-266 (applyDecision) and :112-122 (appendNotes)", "scenario": "Notes is resent whole in the PATCH built from a page read several Notion round trips earlier (schema, comments list, bot id, createComment, 400ms throttle gaps). If Jonathan edits Notes in Notion in that window, the patch overwrites his edit. Read-back only checks the append is present, not that earlier text survived.", "fix": "Re-read the page immediately before the PATCH when notesAppend is set and abort with a conflict if Notes plain text changed; make the read-back also assert the prior Notes text is still a prefix."},
+    {"severity": "important", "where": "web/src/lib/live/decision-log.ts:62-65 (and writeback.ts:18-22 chunk loop)", "scenario": "Decision comments hold private text: before/after Open Questions, the exact signed Notes line (his words), his answers. Notion page comments are visible to everyone who can open the page and appear in the page's comment feed and notifications, so Notes-derived text is exposed beyond the owner session to any workspace member with page access (and to every integration with read-comments). Responses and server logs were verified clean; the Notion comment is the leak surface.", "fix": "Confirm the database is private to Jonathan; otherwise log hashes/field names plus before-snapshots of non-private fields only, and keep Notes text and question text out of the comment (the Notes line can be located by knowHash plus a date)."},
+    {"severity": "important", "where": ".github/workflows/ingest-decisions.yml:46-57", "scenario": "The push loop ends with sleep, so if all three push attempts fail the step still exits 0 and the job is green; with --since 3 and an hourly cron, decisions older than 3h are then skipped (until a per-page auto_ingest). Rebase conflicts with agent commits to state/provenance leave a half-finished rebase. The job also pushes straight to main with the Keeper write-capable key.", "fix": "Fail the job when the loop exhausts; abort the rebase on conflict; use --since 48 (ingest is idempotent); consider a PR or branch-protection-compatible token."},
+    {"severity": "nit", "where": "web/src/lib/live/writeback.ts:99-103, scripts/keeper.py:182, web/src/lib/live/decision-log.ts:64", "scenario": "Chunking at 1900 UTF-16 units splits a surrogate pair at the boundary (verified: emoji at index 1899 gives d83d / de00 in separate items). Notion may reject or corrupt it, so a know text over 1900 chars with an emoji there fails the decision or garbles his text.", "fix": "Back the cut up one unit when slice ends on a high surrogate (same in keeper encode)."},
+    {"severity": "nit", "where": "scripts/keeper.py cmd_revert_decision", "scenario": "Keeper revert logs nothing the web log sees, so a browser retry of that decision id after a keeper revert re-applies it (prior exists, not undone, status Needs Review).", "fix": "Moot if the command is removed; otherwise note it."},
+    {"severity": "nit", "where": "web/src/app/api/review/mode/route.ts:15", "scenario": "Returns the pilot page ids to the owner session; harmless but unnecessary.", "fix": "Return count only."}
+  ],
+  "verified_ok": [
+    "Notes append preserves existing items: bold/colour annotations, links, user mentions and equations are resent unchanged (probe), items over 2000 chars are never merged; plain_text/href dropped only.",
+    "Kill switch: unset or any other value is off; 1 without write key or with empty/blank ids is off; dry never writes and undo is closed in dry.",
+    "Only the three decisions map to Entry Status; edits to Notes, Images, Email, Day Rate, AI Notes, Source are refused (400), unknown keys dropped.",
+    "Replay and double submit write once (tests, per-instance lock); undo of another page's or a forged id gives 409; undo after the page changed gives 409 with nothing written.",
+    "Forged comments from non-bot authors are ignored on both web and keeper sides.",
+    "Eligibility tests cover approve, request-changes, reject, undo and downgrade.",
+    "No em-dashes in added lines.",
+    "Cross-instance double submit is not locked (lock is per instance) but converges because values are identical; not a finding."
+  ]
+}

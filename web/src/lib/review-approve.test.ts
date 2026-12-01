@@ -495,17 +495,22 @@ test("None on a URL question records the answer None and leaves the field empty"
 });
 
 test("None: pressing it answers None and empties the field; typing afterwards un-marks it; it is offered only for empty fields", async () => {
-  const { canOfferNone, pressNone, typeAfterNone } = await import("./review-approve");
+  const { canOfferNone, pressNone, typeAfterNone, noneFields } = await import("./review-approve");
   const field = "LinkedIn";
-  const start = { values: { [field]: "https://linkedin.com/in/someone" } as Record<string, string | string[] | null>, none: [] as number[] };
+  const start = { values: { [field]: "https://linkedin.com/in/someone" } as Record<string, string | string[] | null>, none: [] as string[] };
   const pressed = pressNone(start, 1, field);
-  assert.deepEqual(pressed.none, [1]);
-  assert.equal(field in pressed.values, false, "the field stays empty");
-  assert.deepEqual(pressNone(pressed, 1, field).none, [1], "pressing twice keeps it marked");
+  assert.deepEqual(pressed.none, ["1:LinkedIn"]);
+  assert.equal(pressed.values[field], "", "the field stays empty, as an explicit clear");
+  assert.deepEqual(pressNone(pressed, 1, field).none, ["1:LinkedIn"], "pressing twice keeps it marked");
   const typed = typeAfterNone(pressed, 1, field, "https://linkedin.com/in/real");
   assert.deepEqual(typed.none, [], "typing un-marks None");
   assert.equal(typed.values[field], "https://linkedin.com/in/real");
-  assert.deepEqual(typeAfterNone({ values: {}, none: [1, 2] }, 2, field, "x").none, [1], "other questions keep their None");
+  assert.deepEqual(typeAfterNone({ values: {}, none: ["1:LinkedIn", "2:LinkedIn"] }, 2, field, "x").none, ["1:LinkedIn"], "other questions keep their None");
+  // review 3: None belongs to one link of a multi-link question, never to its sibling
+  const both = pressNone({ values: {}, none: [] }, 0, "Instagram");
+  assert.deepEqual(both.none, ["0:Instagram"]);
+  assert.equal(noneFields(both.none, 0, ["Instagram", "LinkedIn"]).join(), "Instagram");
+  assert.deepEqual(typeAfterNone(pressNone(both, 0, "LinkedIn"), 0, "Instagram", "x").none, ["0:LinkedIn"]);
   assert.equal(canOfferNone(null), true);
   assert.equal(canOfferNone(""), true);
   assert.equal(canOfferNone("https://example.com"), false, "None is hidden once the field has a value");
@@ -523,4 +528,16 @@ test("a question that asks a missing required field joins the Required group and
   // Once Rating is set it is no longer missing, so the same question is just optional.
   const set = approveAttempt(schema, entryOf(page(full, "1. Rating?")));
   assert.ok(set.kind === "prompt" && splitQuestions(set.questions, set.missing).required.length === 0);
+});
+
+test("review 1: a link draft counts as an answer only when it would be saved", async () => {
+  const { fieldHasValue } = await import("./review-approve");
+  const url = { kind: "url" as const };
+  assert.equal(fieldHasValue(url, "linkedin.com/in/alex"), true);
+  assert.equal(fieldHasValue(url, "https://linkedin.com/in/alex"), true);
+  assert.equal(fieldHasValue(url, "not a link"), false, "it would be dropped, so the question must stay open");
+  assert.equal(fieldHasValue(url, ""), false);
+  assert.equal(fieldHasValue({ kind: "multi" as const }, []), false);
+  assert.equal(fieldHasValue({ kind: "multi" as const }, ["A"]), true);
+  assert.equal(fieldHasValue({ kind: "select" as const }, "1"), true);
 });

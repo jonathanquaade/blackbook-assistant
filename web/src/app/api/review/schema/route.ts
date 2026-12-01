@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireOwner } from "@/lib/live/guard";
+import { requireReviewer } from "@/lib/live/access";
 import { editSchema } from "@/lib/live/review-service";
 
 export const runtime = "nodejs";
@@ -10,8 +10,8 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 
 /** Owner-only, read-only: the editable field set and option lists, straight from the Notion schema. */
 export async function GET(request: Request) {
-  const denied = await requireOwner(request.headers);
-  if (denied) return denied;
+  const access = await requireReviewer(request.headers);
+  if ("denied" in access) return access.denied;
   try {
     return NextResponse.json({ fields: await editSchema() }, { headers: NO_STORE });
   } catch {

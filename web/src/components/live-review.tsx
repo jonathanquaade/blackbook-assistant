@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
-import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
-import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
+import { editPayload, entryValue, linkHref, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
+import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, confirmSeen, fieldHasValue, noneFields, noneKey, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
-import { advance, decide, parseQueue, saveEdits, undo, WOULD_SET, type Action, type QueueState } from "@/lib/review-queue";
+import { advance, countsAsDecided, decide, decisionLocked, decisionPayload, lockedNotice, isKnowQuestion, markSent, markSync, parseQueue, problemIds, retireFinishedCycles, saveEdits, undo, undoCaptured, undoDecision, WOULD_SET, type Action, type Decision, type SyncState } from "@/lib/review-queue";
+import { createQueueStore } from "@/lib/queue-store";
 import { setLiveReviewCount } from "@/lib/review-count";
 import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
@@ -17,37 +18,94 @@ import { Modal } from "./modal";
 const KEY = "blackbook.shadow-review.v2";
 const LABEL: Record<Action, string> = { approve: "Approved", "request-changes": "Changes requested", reject: "Rejected" };
 
-/** Local decisions only: browser storage, never sent anywhere. */
-const listeners = new Set<() => void>();
-const readRaw = (): string => {
-  try {
-    return localStorage.getItem(KEY) ?? "";
-  } catch {
-    return "";
-  }
-};
-let memory: string | null = null;
+/** What the server says it will do (or did) for Review decisions: shadow, a dry-run plan, or saving to Notion. */
+interface WritebackMode {
+  mode: "off" | "dry" | "on";
+  /** How many entries are in the pilot. The ids stay on the server, which answers shadow for the rest. */
+  pilotCount: number;
+  /** On with no pilot list: every Needs Review entry saves. */
+  all?: boolean;
+  /** BLACKBOOK_WRITEBACK=1 on a Vercel preview: behaves as dry, never saves. */
+  preview?: boolean;
+  /** Setup only: the write key's bot id when it is not yet in the committed list. Not a secret. */
+  writeBotId?: string;
+}
+interface DryPlan {
+  fields: { name: string; from: unknown; to: unknown }[];
+  also: string[];
+}
+const shown = (value: unknown) => (Array.isArray(value) ? value.join(", ") : value === null || value === undefined || value === "" ? "empty" : String(value));
+const trimStop = (text: string) => text.replace(/[.\s]+$/, "");
+/** The one sentence that names where a decision stands with Notion. Null in shadow mode (nothing was sent). */
+type SyncKind = "saving" | "saved" | "failed" | "conflict" | "shadow";
+function syncView(decision: Decision, inflight: boolean): { kind: SyncKind; text: string } | null {
+  const reason = trimStop(decision.syncNote ?? "");
+  if (decision.sync === "saved") return { kind: "saved", text: "Saved to Notion ✓" };
+  if (decision.sync === "pending") return inflight ? { kind: "saving", text: "Saving…" } : { kind: "failed", text: "Not saved: the save was interrupted" };
+  if (decision.sync === "failed") return { kind: "failed", text: `Not saved: ${reason || "Notion did not confirm it"}` };
+  if (decision.sync === "conflict") return { kind: "conflict", text: `Conflict: ${reason || "the entry changed in Notion"}` };
+  if (decision.sync === "shadow") return { kind: "shadow", text: `Not saved: ${reason || "shadow mode"}` };
+  return null;
+}
+function decidedLabel(decision: Decision, inflight: boolean) {
+  const base = LABEL[decision.action];
+  return syncView(decision, inflight)?.text ? `${base} (${syncView(decision, inflight)?.text.replace(/ ✓$/, "")})` : `${base} (would set ${WOULD_SET[decision.action]})`;
+}
+/** "Would write: Rating empty to 4, Verified, Notes +1 line" from a dry-run plan. */
+const planSummary = (plan: DryPlan) => `Would write: ${[...plan.fields.map((item) => `${item.name} ${shown(item.from)} to ${shown(item.to)}`), ...plan.also].join(", ")}`;
+
+function SyncLine({ name, decision, inflight, onRetry, onReview }: { name?: string; decision: Decision; inflight: boolean; onRetry: () => void; onReview: () => void }) {
+  const view = syncView(decision, inflight);
+  if (!view) return null;
+  const bad = view.kind === "failed" || view.kind === "conflict";
+  return (
+    <div className={`sync-line sync-${view.kind}`} role={bad ? "alert" : "status"}>
+      <span>
+        {name && <strong>{name}: </strong>}
+        {view.text}
+      </span>
+      {view.kind === "failed" && (
+        <>
+          <span aria-hidden="true"> · </span>
+          <button type="button" className="pill-retry" onClick={onRetry}>
+            Retry
+          </button>
+        </>
+      )}
+      {view.kind === "conflict" && (
+        <>
+          <span aria-hidden="true"> · </span>
+          <button type="button" className="pill-retry" onClick={onReview}>
+            Review again
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Local decisions only: browser storage, never sent anywhere. Shared by tabs through createQueueStore. */
+const queueStore = createQueueStore(() => (typeof localStorage === "undefined" ? null : localStorage), KEY);
+const peek = queueStore.peek;
 function useQueue() {
   const raw = useSyncExternalStore(
     (notify) => {
-      listeners.add(notify);
-      return () => void listeners.delete(notify);
+      const stop = queueStore.subscribe(notify);
+      // Another tab wrote the queue: re-read it.
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === null || event.key === KEY) queueStore.notify();
+      };
+      window.addEventListener("storage", onStorage);
+      return () => {
+        stop();
+        window.removeEventListener("storage", onStorage);
+      };
     },
-    () => memory ?? readRaw(),
+    queueStore.raw,
     () => "",
   );
   const state = useMemo(() => parseQueue(raw), [raw]);
-  const update = useCallback((change: (current: QueueState) => QueueState) => {
-    const next = JSON.stringify(change(parseQueue(memory ?? readRaw())));
-    memory = next;
-    try {
-      localStorage.setItem(KEY, next);
-    } catch {
-      // Storage unavailable: decisions live for this tab only.
-    }
-    listeners.forEach((notify) => notify());
-  }, []);
-  return { state, update };
+  return { state, update: queueStore.update };
 }
 
 const mediaUrl = (id: string, file: string) => `/api/review-media?page=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`;
@@ -69,7 +127,60 @@ export function LiveReview() {
   const [schema, setSchema] = useState<EditField[]>([]);
   const [schemaStatus, setSchemaStatus] = useState<SchemaStatus>("loading");
   const busy = useRef(false);
+  const undoing = useRef(false);
   const { state, update } = useQueue();
+  const [mode, setMode] = useState<WritebackMode>({ mode: "off", pilotCount: 0 });
+  const [plans, setPlans] = useState<Record<string, DryPlan>>({});
+  const [syncError, setSyncError] = useState("");
+  /** Entries with a decision request in flight right now. A "pending" decision not in here was interrupted. */
+  const [inflight, setInflight] = useState<string[]>([]);
+
+  useEffect(() => {
+    // Whether decisions are shadow, planned (dry) or saved to Notion is decided by the server. Fails to shadow.
+    fetch("/api/review/mode", { cache: "no-store" })
+      .then((response) => (response.ok ? (response.json() as Promise<WritebackMode>) : Promise.reject(new Error(String(response.status)))))
+      .then(setMode)
+      .catch(() => undefined);
+  }, []);
+  // In "on" every decision is sent; the server writes pilot entries and answers shadow (403) for the rest.
+  const saves = () => mode.mode === "on";
+
+  const send = useCallback(
+    async (entryId: string) => {
+      const payload = decisionPayload(peek(), entryId);
+      if (!payload) return;
+      const mark = (sync: SyncState | undefined, note?: string, marker?: { pageEdited?: string; savedAtMs?: number }) => update((current) => markSync(current, entryId, payload.decisionId, sync, note, marker));
+      setInflight((current) => [...current.filter((id) => id !== entryId), entryId]);
+      if (mode.mode === "on") mark("pending");
+      try {
+        const response = await fetch("/api/review/decision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(35_000) });
+        const data = (await response.json().catch(() => ({}))) as { state?: string; reason?: string; error?: string; plan?: DryPlan; pageEdited?: string; savedAtMs?: number };
+        // Anything that is not a confirmed save ends as Failed (retry) or Conflict, never as endless pending.
+        if (data.state === "saved") mark("saved", undefined, { pageEdited: data.pageEdited, savedAtMs: data.savedAtMs });
+        else if (data.state === "dry" && data.plan) {
+          setPlans((current) => ({ ...current, [entryId]: data.plan as DryPlan }));
+          mark(undefined);
+        } else if (data.state === "shadow") mark("shadow", data.reason === "pilot" ? "outside the pilot" : "writeback is off");
+        else if (data.state === "conflict") mark("conflict", data.reason);
+        else if (data.state === "invalid") mark("failed", data.error);
+        else mark("failed", data.reason ?? "the server did not confirm it");
+      } catch (error) {
+        mark("failed", (error as Error)?.name === "TimeoutError" ? "Notion took too long" : "could not reach the server");
+      } finally {
+        setInflight((current) => current.filter((id) => id !== entryId));
+      }
+    },
+    [update, mode.mode],
+  );
+  const problems = problemIds(state, inflight);
+  const unsynced = problems.filter((id) => state.decisions[id]?.sync !== "conflict");
+  useEffect(() => {
+    // Closing the tab with unsaved decisions would lose them from this browser's view of what Notion has.
+    if (unsynced.length === 0) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsynced.length]);
 
   const loadMore = useCallback(async (offset: number) => {
     if (busy.current) return;
@@ -79,6 +190,8 @@ export function LiveReview() {
       const response = await fetch(`/api/review?offset=${offset}&limit=12`, { cache: "no-store" });
       if (!response.ok) throw new Error(String(response.status));
       const data = (await response.json()) as { entries: ReviewEntry[]; total: number; nextOffset: number | null };
+      // A fresh read: an entry that is back in Needs Review after being reworked starts a new review cycle.
+      update((current) => retireFinishedCycles(current, data.entries));
       setEntries((current) => [...current, ...data.entries]);
       setTotal(data.total);
       setNextOffset(data.nextOffset);
@@ -89,7 +202,7 @@ export function LiveReview() {
       busy.current = false;
       setLoading(false);
     }
-  }, []);
+  }, [update]);
 
   useEffect(() => {
     // Loads the first slice, then the next one whenever the reader is within 3 entries of the end.
@@ -117,7 +230,8 @@ export function LiveReview() {
 
   const entry = entries[index];
   const ids = useMemo(() => entries.map((item) => item.id), [entries]);
-  const undecided = total === null ? null : total - entries.filter((item) => state.decisions[item.id]).length;
+  // With writeback live, a decision that failed, conflicted or was refused was never saved and does not drop the badge.
+  const undecided = total === null ? null : total - entries.filter((item) => countsAsDecided(state.decisions[item.id], mode.mode === "on")).length;
   useEffect(() => {
     setLiveReviewCount(undecided);
   }, [undecided]);
@@ -156,17 +270,62 @@ export function LiveReview() {
 
   function onDecide(action: Action, note: string, prompt?: PromptResult) {
     if (!entry) return;
-    update((current) => (prompt ? approvePrompt(current, entry.id, prompt) : decide(current, entry.id, action, note)));
+    const id = entry.id;
+    // A decision Notion holds is replaced only after an explicit Undo, or Undo would lose its id.
+    const notice = lockedNotice(peek(), id);
+    if (notice) {
+      setSyncError(notice);
+      return;
+    }
+    update((current) => {
+      if (decisionLocked(current, id)) return current;
+      const next = prompt ? approvePrompt(current, id, prompt) : decide(current, id, action, note);
+      // The value each edited field had on the card he edited from; the server refuses the edit if Notion moved on.
+      const base = Object.fromEntries(Object.keys(next.decisions[id]?.edits ?? {}).map((name) => [name, entryValue(entry, name)]));
+      return markSent(next, id, entry.openQuestions, saves(), base);
+    });
+    if (saves() || mode.mode === "dry") void send(id);
     setIndex(advance(ids, index, { ...state.decisions, [entry.id]: { action, note, at: "" } }));
   }
-  function onUndo() {
+  async function onUndo() {
     const result = undo(state);
-    if (!result.id) return;
-    update((current) => undo(current).state);
+    if (!result.id || undoing.current) return;
+    const capturedId = result.id;
+    const sent = state.decisions[capturedId];
+    const capturedDecisionId = sent?.id;
+    if (sent?.id && (sent.sync === "saved" || sent.sync === "pending" || sent.sync === "failed") && !inflight.includes(result.id)) {
+      // A decision Notion may hold is undone in Notion first; the local copy goes only when that worked.
+      undoing.current = true;
+      try {
+        const response = await fetch("/api/review/undo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisionId: sent.id, entryId: result.id }) });
+        const data = (await response.json().catch(() => ({}))) as { state?: string; reason?: string };
+        // A decision whose log entry never reached Notion has nothing to undo there.
+        const nothingThere = sent.sync !== "saved" && data.state === "conflict" && /No saved decision/.test(data.reason ?? "");
+        if (data.state !== "saved" && !nothingThere) {
+          setSyncError(`Undo was not saved to Notion${data.reason ? `: ${trimStop(data.reason)}` : ""}. Nothing changed here.`);
+          return;
+        }
+      } catch {
+        setSyncError("Undo could not reach the server. Nothing changed here.");
+        return;
+      } finally {
+        undoing.current = false;
+      }
+    }
+    setSyncError("");
+    update((current) => undoCaptured(current, capturedId, capturedDecisionId));
     const back = ids.indexOf(result.id);
     if (back >= 0) setIndex(back);
   }
   const decided = entry ? state.decisions[entry.id] : undefined;
+  /** Conflict: nothing was written; "Review again" drops the local decision and goes back to the entry. */
+  function reviewAgain(id: string) {
+    update((current) => undoDecision(current, id));
+    const back = ids.indexOf(id);
+    if (back >= 0) setIndex(back);
+  }
+  const nameOf = (id: string) => entries.find((item) => item.id === id)?.name ?? "An entry";
+  const lines = [...new Set([...(last ? [last] : []), ...problems])].filter((id) => state.decisions[id]);
 
   return (
     <div className="review-page page-enter">
@@ -194,7 +353,23 @@ export function LiveReview() {
               if (at >= 0) setIndex(at);
             } else setProfile(indexResults.find((result) => result.id === person.id) ?? null);
           }}
-          decided={decided ? `${LABEL[decided.action]} (would set ${WOULD_SET[decided.action]})` : null}
+          decided={decided ? decidedLabel(decided, inflight.includes(entry.id)) : null}
+          locked={decisionLocked(state, entry.id)}
+          onLocked={() => setSyncError(lockedNotice(peek(), entry.id) ?? "")}
+          modeNote={
+            mode.mode === "dry" && mode.preview
+              ? "Preview: dry run, decisions are planned against Notion and never saved from a preview"
+              : mode.mode === "dry"
+              ? "Dry run: decisions are planned against Notion, nothing is saved"
+              : mode.writeBotId
+                ? `Saving is ready: send Claude this id to enable: ${mode.writeBotId}`
+                : saves()
+                ? mode.all
+                  ? "Live: decisions save to Notion"
+                  : `Live pilot: ${mode.pilotCount} ${mode.pilotCount === 1 ? "entry saves" : "entries save"} to Notion (undo is available); all others stay shadow`
+                : "Shadow mode: not saved to Notion"
+          }
+          plan={plans[entry.id]}
           onSaveEdits={(edits) => update((current) => saveEdits(current, entry.id, edits))}
           onDecide={onDecide}
           nav={
@@ -209,14 +384,34 @@ export function LiveReview() {
                 </button>
               </div>
               <div className="undo-bar">
-                {lastEntry && state.history.length > 0 && (
-                  <span>
-                    {LABEL[state.decisions[lastEntry.id]?.action ?? "approve"]}: {lastEntry.name}
-                  </span>
+                <div className="undo-main">
+                  {lastEntry && state.history.length > 0 && (
+                    <span className="undo-what">
+                      {LABEL[state.decisions[lastEntry.id]?.action ?? "approve"]}: {lastEntry.name}
+                    </span>
+                  )}
+                  <button className="button small secondary" disabled={state.history.length === 0 || (last !== undefined && inflight.includes(last))} onClick={onUndo}>
+                    <Undo2 size={13} /> Undo
+                  </button>
+                </div>
+                {mode.mode === "on" && state.history.length > 0 && <p className="undo-hint">Undo keeps the line added to Notes</p>}
+                {lines.map((id) => (
+                  <SyncLine
+                    key={id}
+                    name={id === last ? undefined : nameOf(id)}
+                    decision={state.decisions[id]}
+                    inflight={inflight.includes(id)}
+                    onRetry={() => void send(id)}
+                    onReview={() => reviewAgain(id)}
+                  />
+                ))}
+                {unsynced.length > 1 && <p className="undo-hint">{unsynced.length} decisions are not saved</p>}
+                {last && plans[last] && <p className="undo-hint plan-line">{planSummary(plans[last])}</p>}
+                {syncError && (
+                  <p role="alert" className="sync-line sync-failed">
+                    {syncError}
+                  </p>
                 )}
-                <button className="button small secondary" disabled={state.history.length === 0} onClick={onUndo}>
-                  <Undo2 size={13} /> Undo
-                </button>
               </div>
             </div>
           }
@@ -269,6 +464,8 @@ function LiveEntry({
   onRetrySchema,
   edits,
   decided,
+  locked,
+  onLocked,
   answers,
   confirmed,
   know,
@@ -278,13 +475,21 @@ function LiveEntry({
   onDecide,
   onMove,
   nav,
+  modeNote,
+  plan,
 }: {
+  modeNote: string;
+  plan?: DryPlan;
   entry: ReviewEntry;
   schema: EditField[];
   schemaStatus: SchemaStatus;
   onRetrySchema: () => void;
   edits?: EditValues;
   decided: string | null;
+  /** A decision Notion holds: deciding again waits for an explicit Undo. */
+  locked: boolean;
+  /** Shows the "Undo it first" message in the undo bar, where it stays visible (the card-local error only renders in the note dialog). */
+  onLocked: () => void;
   answers: Record<string, Answer>;
   confirmed: Record<string, Answer>;
   know?: Answer;
@@ -302,13 +507,13 @@ function LiveEntry({
   const [asking, setAsking] = useState<Action | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
-  const [gate, setGate] = useState<{ missing: EditField[]; optional: EditField[]; questions: PromptQuestion[]; unsure: PromptUnsure[] } | null>(null);
+  const [gate, setGate] = useState<{ missing: EditField[]; optional: EditField[]; questions: PromptQuestion[]; unsure: PromptUnsure[]; knowQuestion?: PromptQuestion } | null>(null);
   const [gateValues, setGateValues] = useState<EditValues>({});
   const [qText, setQText] = useState<Record<number, string>>({});
   const [qTouched, setQTouched] = useState<Record<number, string[]>>({});
   const [qYes, setQYes] = useState<string[]>([]);
   const [qNo, setQNo] = useState<string[]>([]);
-  const [qNone, setQNone] = useState<number[]>([]);
+  const [qNone, setQNone] = useState<string[]>([]);
   const [fEdit, setFEdit] = useState<string[]>([]);
   const [qNote, setQNote] = useState<number[]>([]);
   const [uDone, setUDone] = useState<string[]>([]);
@@ -330,6 +535,10 @@ function LiveEntry({
   }
   function choose(action: Action) {
     if (editing) return;
+    if (locked) {
+      onLocked();
+      return;
+    }
     setError("");
     if (action === "approve") {
       if (!canApprove(schemaStatus)) return;
@@ -345,7 +554,8 @@ function LiveEntry({
         setQNote([]);
         setUDone([]);
         setKnowText(know?.answer ?? "");
-        setGate({ missing: attempt.missing, optional: attempt.optional, questions: attempt.questions, unsure: attempt.unsure });
+        // An open question that is "How do you know them?" is not a second box: it is the one KNOW box below.
+        setGate({ missing: attempt.missing, optional: attempt.optional, questions: attempt.questions.filter((q) => !isKnowQuestion(q.text)), unsure: attempt.unsure, knowQuestion: attempt.questions.find((q) => isKnowQuestion(q.text)) });
       } else onDecide("approve", "");
     }
     else {
@@ -550,13 +760,17 @@ function LiveEntry({
   const unsureMissing = (f: EditField) => isMissing(f.name, (gateValues[f.name] ?? entryValue(entry, f.name)) as string | string[] | null);
   const touchQuestion = (index: number, field: string) => setQTouched((touched) => ({ ...touched, [index]: [...new Set([...(touched[index] ?? []), field])] }));
   const markUnsure = (field: string) => setUDone((done) => (done.includes(field) ? done : [...done, field]));
+  // A link he typed counts only if it would be saved (https:// is added when missing); a draft that would be dropped never answers.
   const hasFieldValue = (name: string) => {
-    const value = gateValues[name];
-    return Array.isArray(value) ? value.length > 0 : Boolean(value);
+    const f = schema.find((candidate) => candidate.name === name);
+    return f ? fieldHasValue(f, gateValues[name]) : false;
   };
   const questionDone = (q: PromptQuestion) =>
-    qNone.includes(q.index) ||
-    questionAnswered(q, { text: qText[q.index], touched: qTouched[q.index], hasValue: (name) => hasFieldValue(name) || qNo.includes(`${q.index}:${name}`) });
+    questionAnswered(q, { text: qText[q.index], touched: qTouched[q.index], hasValue: (name) => hasFieldValue(name) || qNo.includes(`${q.index}:${name}`) || qNone.includes(noneKey(q.index, name)) });
+  const badLink = (f: EditField) => {
+    const draft = gateValues[f.name];
+    return f.kind === "url" && typeof draft === "string" && draft.trim() !== "" && !fieldHasValue(f, draft);
+  };
   const addKey = (list: string[], key: string) => (list.includes(key) ? list : [...list, key]);
   const unsureDone = (u: PromptUnsure) => uDone.includes(u.field.name);
   const missingNames = new Set((gate?.missing ?? []).map((f) => f.name));
@@ -573,18 +787,33 @@ function LiveEntry({
         const key = `${q.index}:${f.name}`;
         const label = q.fields.length > 1 ? `${f.name}: ` : "";
         if (qNo.includes(key)) return `${label}No`;
+        if (qNone.includes(key)) return `${label}None`;
         if (qYes.includes(key)) return `${label}Yes (${valueText(f)})`;
         return valueText(f) ? `${label}${valueText(f)}` : "";
       };
       const value = q.fields.map(part).filter(Boolean).join("; ");
       const only = q.fields.length === 1 ? q.fields[0] : null;
       const declined = only ? qNo.includes(`${q.index}:${only.name}`) : false;
-      const single = only && !declined && !qNone.includes(q.index) && only.kind !== "multi" && only.kind !== "url" && valueText(only) ? { field: only.name, value: valueText(only) } : undefined;
-      return { index: q.index, question: q.text, answer: qNone.includes(q.index) ? "None" : text || value || "Confirmed", ...(single ? { fieldSet: single } : {}) };
+      const noneOf = noneFields(qNone, q.index, q.fields.map((f) => f.name));
+      const single = only && !declined && !noneOf.length && only.kind !== "multi" && only.kind !== "url" && valueText(only) ? { field: only.name, value: valueText(only) } : undefined;
+      return { index: q.index, question: q.text, answer: noneOf.length === q.fields.length && !text ? "None" : text || value || "Confirmed", ...(single ? { fieldSet: single } : {}), ...(noneOf.length ? { none: noneOf } : {}) };
     });
+    // A None on some links of a question he did not finish is still recorded; the question stays open.
+    for (const q of gate.questions) {
+      if (questionDone(q)) continue;
+      const noneOf = noneFields(qNone, q.index, q.fields.map((f) => f.name));
+      if (noneOf.length) answersOut.push({ index: q.index, question: q.text, answer: "None (partial)", none: noneOf, partial: true });
+    }
+    const confirmValues = { ...(edits ?? {}), ...gateValues };
     const confirmations: PromptResult["confirmations"] = gate.unsure
       .filter(unsureDone)
-      .map((u) => ({ field: u.field.name, reason: u.reason, value: valueText(u.field), looksRight: !(u.field.name in gateValues) }));
+      .flatMap((u) => {
+        const seen = confirmSeen(schema, original, confirmValues, u.field.name);
+        return seen === undefined ? [] : [{ field: u.field.name, reason: u.reason, value: valueText(u.field), looksRight: !(u.field.name in gateValues), seen }];
+      });
+    // One answer, two effects: it is appended to Notes (know) AND clears the open question. The question's
+    // answer only points at Notes, so the decision log never holds his words.
+    if (gate.knowQuestion && knowText.trim()) answersOut.push({ index: gate.knowQuestion.index, question: gate.knowQuestion.text, answer: "Added to Notes" });
     onDecide("approve", "", { payload: editPayload(schema, original, { ...(edits ?? {}), ...gateValues }), answers: answersOut, confirmations, know: knowText });
     setGate(null);
   }
@@ -598,11 +827,14 @@ function LiveEntry({
     return <Row label={label}>{editing && f ? control(f) : view}</Row>;
   };
   const text = (value: string | null | undefined) => (value ? value : dash);
+  // Display only: the stored string stays as it is; the link text and href are tidied here.
   const link = (value: string | null) =>
-    value ? (
-      <a href={value} target="_blank" rel="noopener noreferrer">
-        {hostOf(value)} <ExternalLink size={11} />
+    linkHref(value) ? (
+      <a href={linkHref(value) as string} target="_blank" rel="noopener noreferrer">
+        {hostOf(linkHref(value) as string)} <ExternalLink size={11} />
       </a>
+    ) : value ? (
+      <span>{value}</span>
     ) : (
       dash
     );
@@ -771,8 +1003,23 @@ function LiveEntry({
           </details>
         )}
         <p className="shadow-note" role="note">
-          Shadow mode: not saved to Notion
+          {modeNote}
         </p>
+        {plan && (
+          <details className="panel-notes" open>
+            <summary>Dry run: what would be written</summary>
+            <ul>
+              {plan.fields.map((item) => (
+                <li key={item.name}>
+                  {item.name}: {shown(item.from)} to {shown(item.to)}
+                </li>
+              ))}
+              {plan.also.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </details>
+        )}
       </aside>
       <Modal
         open={gate !== null}
@@ -816,12 +1063,13 @@ function LiveEntry({
                           {f.kind === "url" ? (
                             <div className="gate-url-row">
                               {fieldBlock(q, f, q.text, () => { touchQuestion(q.index, f.name); setQNone((list) => typeAfterNone({ values: gateValues, none: list }, q.index, f.name, "x").none); }, `${q.index}:${f.name}`)}
-                              {(qNone.includes(q.index) || canOfferNone((gateValues[f.name] ?? entryValue(entry, f.name)) as string | null)) && (
+                              {(qNone.includes(noneKey(q.index, f.name)) || canOfferNone((gateValues[f.name] ?? entryValue(entry, f.name)) as string | null)) && (
                                 <button
                                   type="button"
-                                  className={qNone.includes(q.index) ? "none-pill on" : "none-pill"}
-                                  aria-pressed={qNone.includes(q.index)}
+                                  className={qNone.includes(noneKey(q.index, f.name)) ? "none-pill on" : "none-pill"}
+                                  aria-pressed={qNone.includes(noneKey(q.index, f.name))}
                                   onClick={() => {
+                                    touchQuestion(q.index, f.name);
                                     const next = pressNone({ values: gateValues, none: qNone }, q.index, f.name);
                                     setGateValues(next.values);
                                     setQNone(next.none);
@@ -830,6 +1078,7 @@ function LiveEntry({
                                   None
                                 </button>
                               )}
+                              {badLink(f) && <span className="quiet" role="alert">Not a link yet, so it will not be saved. Try https://example.com</span>}
                             </div>
                           ) : (
                             fieldBlock(q, f, q.text, () => touchQuestion(q.index, f.name), `${q.index}:${f.name}`)

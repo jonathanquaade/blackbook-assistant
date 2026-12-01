@@ -1,0 +1,18 @@
+{
+  "branch": "claude/review-writeback-followups",
+  "base": "claude/review-writeback",
+  "head": "b475341",
+  "verdict": "fail",
+  "checks": {"npm_test": "214 pass", "lint": "pass", "typecheck": "pass", "build": "pass", "smoke": "pass", "python_unittest": "39 pass", "browser_live_fake_notion": "approve, undo, reload all behaved; savedEdited/savedServerAt stored on decision"},
+  "findings": [
+    {"severity": "important", "file": "web/src/lib/queue-store.ts:20-40", "issue": "raw() reads storage first and falls back to memory only when getItem THROWS. If setItem throws (quota, restricted storage) but getItem works, the new decision is kept only in memory and never read back: a probe test showed history stayed [] after update(). The old code preferred memory. A decision made then silently disappears from the UI and is never sent.", "fix": "Track a memory-only flag when setItem throws and have raw() return memory in that case (or prefer memory when it is newer than storage)."},
+    {"severity": "nit", "file": "web/src/lib/review-queue.ts:CYCLE_SKEW_MS", "issue": "confirmedAt (hydrating instance clock) vs savedServerAt (saving instance clock): with serverless instances whose clocks differ by more than 5s, a read that began BEFORE the save could look newer and retire the lock early. Needs clock skew over 5s plus a race; not reproduced.", "fix": "Optional: also require the live page to be in Needs Review with last_edited >= savedEdited, or widen skew."}
+  ],
+  "checked_ok": [
+    "Stale snapshot (no confirmedAt, lastEdited not newer than savedEdited) never retires; reads begun before the save have confirmedAt < savedServerAt.",
+    "Retire clears decisions, answers, confirmed, know, edits, history.",
+    "Queue store: update is a read-modify-write on latest storage, no-op writes skipped; no duplicate ids found. Cross-tab get/set is not atomic but the window is tiny.",
+    "New fields (pageEdited, savedAtMs, confirmedAt) are timestamps only; no private fields. Served only on owner-authed routes.",
+    "keeper.py re-reads the page after comments, matching auto_ingest."
+  ]
+}

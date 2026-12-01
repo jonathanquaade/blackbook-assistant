@@ -1,0 +1,45 @@
+{
+  "branch": "claude/review-writeback",
+  "reviewed_commit": "b42338f",
+  "date": "2026-12-01",
+  "verdict": "pass",
+  "checks": {
+    "npm ci / test / lint / typecheck / build / smoke": "pass (183/183 tests; smoke all ok)",
+    "python unittest scripts/tests": "pass (31)",
+    "em-dashes in added lines vs main": "0",
+    "browser 390x844 and 1440x900": "off, dry, on (undo, fail then retry, conflict, outside pilot, single know box, bar overflow) all behaved; no write in off or dry (0 patches, 0 comments); no Notion contact beyond the fake"
+  },
+  "prior_findings": {
+    "logic_1_revert_decision": "resolved: command and CLI branch removed; no reference left in CLAUDE.md, settings or README",
+    "logic_2_fail_open": "resolved, conditional on a non-empty list (probe: non-empty + 403 or KEEPER_NO_INGEST refuses 18 of 18 contract fields; non-contract fields still allowed)",
+    "logic_3_notes_race": "resolved: page re-read before PATCH, 409 if Notes changed, read-back asserts prefix (hash + bytes)",
+    "logic_4_comment_privacy": "partly resolved: signed Notes line no longer stored (hashes only). Open Questions before/after and free-text answers still in the comment (needed for undo and provenance); database must be private to Jonathan",
+    "logic_5_workflow": "resolved: exit 1 when push loop exhausts, rebase abort, --since 48",
+    "logic_6_surrogate": "resolved in web chunkText and keeper chunk_text",
+    "logic_7_keeper_revert_log": "moot, command removed",
+    "logic_8_mode_route": "resolved: returns pilotCount only",
+    "ui_1_conflict": "resolved: persistent 'Conflict: ... Review again' in bar and on the entry",
+    "ui_2_failed_label": "resolved: Saving / Saved to Notion / Not saved: reason, Retry",
+    "ui_3_dup_question": "resolved: one know box; answer lands in Notes, question removed from Open Questions (Notes 'Jonathan 2026-12-01 (Blackbook): Through Sam', oq '1. LinkedIn?')",
+    "ui_4_390_clip": "resolved: bar wraps, Undo and Retry both visible, scrollWidth 390",
+    "ui_5_dry_plan": "resolved: 'Would write: ...' in the undo bar",
+    "ui_6_outside_pilot": "resolved: 'Not saved: outside the pilot'; badge stays 5",
+    "ui_7_to_9_nits": "resolved or accepted (double period gone, Retry only after failure, 'Undo keeps the line added to Notes' shown)"
+  },
+  "bot_id_attack": {
+    "empty list, live reachable": "no: resolveWriteback gives mode off (refused) with BLACKBOOK_WRITEBACK=1, write key and pilot ids set",
+    "env override widens trust": "YES, see finding 1",
+    "keeper with empty list vs main": "same for agents: ingest_gate returns early, guard otherwise unchanged. Differences: ingest-decisions with no ids now exits 0 instead of sys.exit (CI-friendly, intended); chunk_text replaces raw slicing",
+    "non-empty list + ingest failure": "all 18 contract fields refused (403, KEEPER_NO_INGEST, never attempted)"
+  },
+  "findings": [
+    {"severity": "important", "where": "web/src/lib/live/access.ts:56-59 (allowedBotIds) and scripts/keeper.py trusted_bot_ids", "scenario": "BLACKBOOK_WRITEBACK_BOT_IDS in the web env makes live mode reachable with the committed list empty (probe: mode on, pilot [abc]). Keeper's gate reads the committed list plus ITS OWN env, so unless the same env var is set where agents run, keeper's gate stays open while the web writes: the fail-open the committed list was meant to rule out. The 'committed config' guarantee in the contract note and CLAUDE.md is therefore not absolute.", "fix": "Drop the web-side env override (committed list only), or have keeper refuse nothing less than the same union; at minimum state in web/README that the override must be mirrored in keeper's env."},
+    {"severity": "nit", "where": "web/src/lib/live/access.ts:71", "scenario": "Bot id compared by exact string. Notion returns dashed uuids; if the committed id is pasted undashed, live mode is refused (fails safe) and keeper's author comparison (keeper.py:741) has the same exactness. Not a leak, a setup trap.", "fix": "Normalise dashes on both sides or note the format in the contract."},
+    {"severity": "nit", "where": "web/src/lib/live/decision-log.ts notesBase", "scenario": "The log stores sha256 prefix and byte length of the prior Notes text; for empty or short Notes that is guessable by dictionary. Low risk, comment readers can already open the page.", "fix": "none needed unless the database is shared."},
+    {"severity": "nit", "where": "state: gate only covers keeper write commands", "scenario": "stamp-verified and merge-options write contract-owned fields without ingest_gate; same as main, not a regression."}
+  ],
+  "contract_text": "CLAUDE.md lines 12, 21, 36-37 still say: owner-only button in Review with admin login, nothing automatic or agent; Notes append-only, dated, once per text, never removed by Undo; no revert-decision anywhere.",
+  "screenshots_dir": "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-final",
+  "key_screenshots": ["/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-final/overflow-390-01-bar.png", "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-final/dry-390-02-dry-plan.png", "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-final/outside-390-01-outside.png", "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-final/retry-390-01-failed.png", "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-final/retry-390-02-retried.png", "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-final/dupq-390-01-gate.png", "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-final/conflict-390-01-conflict.png", "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-final/dry-1440-02-dry-plan.png", "/tmp/claude-0/-home-user-blackbook-assistant/4baf47fc-cfb4-59b5-af76-000cab0f36a9/scratchpad/qa-wb-final/off-390-01-off-banner.png"],
+  "no_real_notion": true
+}

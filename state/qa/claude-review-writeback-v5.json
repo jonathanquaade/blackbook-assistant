@@ -1,0 +1,55 @@
+{
+  "branch": "claude/review-writeback",
+  "head_reviewed": "51717c0",
+  "commits_reviewed": ["72d3507", "c40978a", "26ed4bd", "6b97242", "e7f523f", "e1648eb", "51717c0"],
+  "date": "2026-12-01",
+  "verdict": "pass",
+  "checks": {
+    "npm_test": "204 pass, 0 fail",
+    "lint": "clean",
+    "typecheck": "clean",
+    "build": "ok",
+    "smoke": "all ok",
+    "python_unittest": "OK"
+  },
+  "revert_checks": {
+    "4_exact_notes_line": "fails when reverted to substring includes",
+    "2_looks_right_seen_value": "2 tests fail when mismatch check removed",
+    "7_decision_lock": "fails when decisionLocked returns false",
+    "5_stale_edit_base": "fails when base conflict check removed",
+    "3_none_per_field": "2 tests fail when noneKey drops the field"
+  },
+  "browser": {
+    "viewports": ["390x844", "1440x900"],
+    "mode": "live, fake Notion, temp bot id in worktree only (reverted)",
+    "passed": [
+      "approve end to end saves (LinkedIn bare host saved as https://)",
+      "bare link shows Not a link yet, not saved",
+      "None per link, partial None on one of two links leaves the question open",
+      "flagged link corrected with alex.design saved",
+      "clear prefilled Website + None clears only Website, Instagram untouched",
+      "equivalent retyped link sends no edit",
+      "stored javascript: URL renders as plain text; bare stored domain renders as working link",
+      "Undo after replacing an odd stored URL restores it verbatim",
+      "stale edit returns Conflict message",
+      "retry (500 and unapplied edit), undo, dry, outside pilot (no writes), know box"
+    ],
+    "failed": [
+      "deciding again after Saved is refused (no write) but the message 'Undo it first' is never shown"
+    ]
+  },
+  "findings": [
+    {
+      "severity": "important",
+      "file": "web/src/components/live-review.tsx:528-533,332,1187",
+      "finding": "Locked decision gives no visible feedback. choose() sets the card-local error 'Undo it first' but it renders only inside the note dialog (line 1187) or the page-level slot, which this state does not feed. Clicking Reject/Approve/Request changes on a Saved entry does nothing visible; no role=alert in DOM (checked in browser at both widths). onDecide's syncError path is unreachable for button clicks.",
+      "fix": "Route the locked message to setSyncError (or lift error state) so it renders in the undo bar; add a render test."
+    },
+    {
+      "severity": "nit",
+      "finding": "writeback-contract test fails only because the committed bot list is empty vs my temp edit; not a defect."
+    }
+  ],
+  "no_notion_writes_from_qa": true,
+  "em_dashes_in_diff": 0
+}

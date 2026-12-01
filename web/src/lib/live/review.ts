@@ -44,6 +44,11 @@ export interface ReviewEntry {
   /** Fields the agent flagged unsure or below 0.9 confidence, with its reason. */
   unsure: { field: string; reason: string | null; confidence: number | null }[];
   lastEdited: string;
+  /**
+   * Server clock (ms) taken before the page was read live from Notion and found in Needs Review. Absent when the entry
+   * is only listed from the cached queue. A decision saved earlier than this has been left and re-entered.
+   */
+  confirmedAt?: number;
   items: ReviewWorkItem[];
   embeds: ReviewEmbed[];
 }
@@ -68,6 +73,8 @@ const url = (property?: NotionProperty) => {
     return null;
   }
 };
+/** The stored string, exactly, whatever it is (never null when Notion has text). Whether it may become a link is decided at render time (linkHref). */
+const rawUrl = (property?: NotionProperty) => (typeof property?.url === "string" && property.url.trim() ? property.url : null);
 const host = (value: string | null) => {
   try {
     return value ? new URL(value).hostname.replace(/^www\./, "") : null;
@@ -114,9 +121,9 @@ export function projectReviewEntry(
     employer: employerId ? employerNames[employerId] : null,
     employerHost: host(linkUrl),
     autonomy: select(prop(page, "Autonomy")),
-    website: url(prop(page, "Website")),
-    instagram: url(prop(page, "Instagram")),
-    linkedin: url(prop(page, "LinkedIn")),
+    website: rawUrl(prop(page, "Website")),
+    instagram: rawUrl(prop(page, "Instagram")),
+    linkedin: rawUrl(prop(page, "LinkedIn")),
     aiNotes: text(prop(page, "AI Notes")),
     openQuestions: text(prop(page, "Open Questions")),
     source: text(prop(page, "Source")),
@@ -169,6 +176,8 @@ export const REVIEW_TTL_MS = 60_000;
 
 interface Hydrated {
   at: number;
+  /** Server clock before the live read of the page began. */
+  startedAt: number;
   entry: ReviewEntry | null;
   /** file name to current signed Notion URL */
   files: Map<string, { url: string; expires: number }>;
@@ -222,6 +231,7 @@ export function createReviewStore(deps: ReviewDeps) {
     return job;
   }
   async function load(id: string, snap: ReviewSnapshot): Promise<Hydrated> {
+    const startedAt = now();
     const page = await deps.retrieve(id);
     const files = new Map<string, { url: string; expires: number }>();
     let entry: ReviewEntry | null = null;
@@ -233,7 +243,7 @@ export function createReviewStore(deps: ReviewDeps) {
       const employer = employerId ? await deps.employerName(employerId).catch(() => null) : null;
       entry = projectReviewEntry(page, sidecar(id), employer && employerId ? { [employerId]: employer } : {}).entry;
     }
-    const result = { at: now(), entry, files };
+    const result = { at: now(), startedAt, entry, files };
     if (hydrated.size > 200) hydrated.clear();
     hydrated.set(id, result);
     return result;
@@ -241,6 +251,12 @@ export function createReviewStore(deps: ReviewDeps) {
 
   return {
     current,
+    /** Forgets what this instance holds about an entry after the owner's decision wrote to it. The next read goes to Notion. */
+    invalidate(id: string) {
+      hydrated.delete(id);
+      pending.delete(id);
+      snapshot = undefined;
+    },
     /** Ids only (no entry data), for the rail badge. Same 60 s snapshot as the queue. */
     async ids() {
       return [...(await current()).ids];
@@ -250,7 +266,7 @@ export function createReviewStore(deps: ReviewDeps) {
       const start = Math.max(0, Math.floor(offset) || 0);
       const size = Math.min(Math.max(1, Math.floor(limit) || 12), 50);
       const slice = snap.entries.slice(start, start + size);
-      const full = await Promise.all(slice.map((entry) => hydrate(entry.id, snap).then((h) => h.entry ?? entry)));
+      const full = await Promise.all(slice.map((entry) => hydrate(entry.id, snap).then((h) => (h.entry ? { ...h.entry, confirmedAt: h.startedAt } : entry))));
       return { entries: full, total: snap.entries.length, nextOffset: start + size < snap.entries.length ? start + size : null };
     },
     /** A signed URL only when the page is, right now, in Needs Review and holds that file. */

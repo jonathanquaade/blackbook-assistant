@@ -23,13 +23,16 @@ Usage:
       relocate Jonathan's OWN body commentary into Notes (only sanctioned Notes write)
   keeper.py status PAGE_ID STATUS   set Entry Status (Verified is refused)
   keeper.py stamp-verified          stamp Status Last Verified on newly Verified entries
+  keeper.py ingest-decisions [--page ID] [--since HOURS] [--dry-run] [--fixture FILE]
+      turn the web Review decision log (Notion page comments) into set_by jonathan provenance
   keeper.py upload PAGE_ID FILE...  upload images: Images property + page-body blocks
   keeper.py log TEXT                append timestamped line to state/browser-log.md
 """
-import json, mimetypes, os, sys, time, urllib.error, urllib.request, uuid
-from datetime import date, datetime
+import hashlib, json, mimetypes, os, re, sys, time, urllib.error, urllib.request, uuid
+from datetime import date, datetime, timedelta, timezone
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# KEEPER_REPO lets tests point provenance, ledgers and the roster at a temp directory.
+REPO = os.environ.get('KEEPER_REPO') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def load_env():
     env = dict(os.environ)
@@ -57,6 +60,11 @@ AGENT_FIELDS = {'Entry Status', 'Open Questions', 'AI Notes'}
 
 def api(path, body=None, method=None):
     method = method or ('PATCH' if body is not None else 'GET')
+    # CONTRACT (Jonathan, 2026-12-01): agents never create Notion comments. The web Review and Keeper share one
+    # Notion integration, and ingest-decisions trusts comments by that integration's bot id, so a comment made
+    # here would be indistinguishable from a decision-log comment from the owner's Review button.
+    if method.upper() == 'POST' and path.split('?')[0].strip('/') == 'comments':
+        sys.exit('CONTRACT: agents never create Notion comments; decision-log comments come only from the owner\'s Review button.')
     data = json.dumps(body).encode() if body is not None else None
     headers = dict(H, **{'Content-Type': 'application/json'})
     for attempt in range(5):
@@ -157,6 +165,18 @@ def schema():
     if _schema is None: _schema = api(f'databases/{DB}')
     return _schema
 
+def chunk_text(text, size=1900):
+    """Split text into pieces of at most `size` UTF-16 units (what Notion counts against its 2000 limit)
+    without ever cutting a character in two; an emoji is 2 units and moves whole to the next piece."""
+    out, cur, n = [], [], 0
+    for ch in text:
+        w = 2 if ord(ch) > 0xFFFF else 1
+        if n + w > size:
+            out.append(''.join(cur)); cur, n = [], 0
+        cur.append(ch); n += w
+    if cur: out.append(''.join(cur))
+    return out
+
 def encode(field, value):
     t = schema()['properties'][field]['type']
     if value is None:
@@ -171,7 +191,10 @@ def encode(field, value):
     if t == 'select': return {'select': {'name': value}}
     if t == 'multi_select': return {'multi_select': [{'name': v} for v in value]}
     if t in ('url', 'email', 'number'): return {t: value}
-    if t == 'rich_text': return {'rich_text': [{'text': {'content': value}}]}
+    if t == 'rich_text':
+        # Notion caps one rich_text item at 2000 characters; longer text must be several items
+        # (the web Review writeback wrote a long Revisit note and hit this, 2026-12-01).
+        return {'rich_text': [{'text': {'content': piece}} for piece in chunk_text(value)]}
     if t == 'title': return {'title': [{'text': {'content': value}}]}
     if t == 'date': return {'date': {'start': value}}
     if t == 'relation': return {'relation': [{'id': v} for v in value]}
@@ -179,7 +202,35 @@ def encode(field, value):
 
 # ---- contract guards ----
 
+# Per page: None when the web Review decision log was ingested this run, else the reason it was not.
+# A page absent from the dict means ingest was never attempted, which is also a refusal.
+_INGEST = {}
+
+def contract_fields():
+    """Every property the owner-only web Review writeback may write (blackbook/writeback-contract.json)."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'blackbook', 'writeback-contract.json')
+    with open(path) as f: c = json.load(f)
+    return set(c['editable_fields']) | set(c['owner_properties']) | set(c['judgment_fields'])
+
+def ingest_gate(page_id, fields):
+    """FAIL CLOSED (QA, 2026-12-01), but only once a web write integration is registered (a non-empty
+    writeback_bot_ids in the contract, or the env override); with none, no decision can exist and agents
+    work as before. The web Review can set fields at any moment and keeper only learns of it by
+    ingesting the page's decision log. If that could not run (KEEPER_NO_INGEST,
+    a 403 on comments, any error) we cannot tell whether Jonathan just set a field, so agent writes to
+    ANY contract field are refused for that page. Fields outside the contract (Images, AI Notes, Source,
+    links to nothing he can edit in Review, ...) are unaffected."""
+    if not trusted_bot_ids(): return  # no web write integration is registered: no decision can exist
+    reason = _INGEST.get(page_id, 'decision ingest has not run for this page')
+    if reason is None: return
+    blocked = sorted(f for f in fields if f in contract_fields())
+    if blocked:
+        sys.exit(f'CONTRACT: cannot confirm what Jonathan set in the web Review for {page_id} ({reason}); '
+                 f'refusing writes to {blocked}. Give the Notion key Read comments, unset KEEPER_NO_INGEST, '
+                 'then retry.')
+
 def guard(page_id, fields):
+    ingest_gate(page_id, fields)
     for f, v in fields.items():
         if f == 'Notes':
             sys.exit("CONTRACT: Notes is Jonathan's — never write it.")
@@ -344,7 +395,17 @@ def cmd_lease(action, page_id, phase=None, agent=None, run_id=None):
         sys.exit('lease set|clear|list')
 
 def cmd_get(page_id):
-    print(json.dumps(entry_dict(api(f'pages/{page_id}')), indent=2, ensure_ascii=False))
+    auto_ingest(page_id)
+    out = entry_dict(api(f'pages/{page_id}'))
+    # What Jonathan told the web Review that has no Notion field of its own: free-text answers (fold them
+    # into AI Notes, hedged and dated) and links he answered None for (do NOT search or ask again).
+    path = prov_path(page_id)
+    if os.path.exists(path):
+        rec = json.load(open(path))
+        if rec.get('answers'): out['_jonathan_answers'] = rec['answers']
+        none = [f for f, v in rec.get('fields', {}).items() if v.get('confirmed_none')]
+        if none: out['_confirmed_none'] = none
+    print(json.dumps(out, indent=2, ensure_ascii=False))
 
 def archive_raw(page_id, label, text):
     d = os.path.join(REPO, 'assets', page_id)
@@ -397,10 +458,13 @@ def cmd_set(page_id, payload, source_url=None, from_jonathan=False, unsure=None,
     if from_jonathan:
         # values Jonathan stated himself (clip note / chat): set_by jonathan,
         # judgment fields allowed. Notes and Verified stay forbidden.
+        auto_ingest(page_id)
+        ingest_gate(page_id, fields)
         for f, v in fields.items():
             if f == 'Notes': sys.exit("CONTRACT: Notes is Jonathan's page-side field; his note text belongs in Source.")
             if f == 'Entry Status': sys.exit('CONTRACT: status flows stay agent-managed; he flips Verified in Notion.')
     else:
+        auto_ingest(page_id)
         guard(page_id, fields)
     if 'Name' in fields:
         # mechanical guarantee: the raw title (Jonathan's clip notes live there)
@@ -449,6 +513,8 @@ def cmd_ask(page_id, text, keep_status=False):
     # --keep-status records the Open Questions without advancing the status.
     # (Lesson 2026-07-11: scouts filing an Open Question were auto-dragged into
     # Jonathan's review inbox imageless, before the gate. Fix the tool, not each run.)
+    auto_ingest(page_id)
+    ingest_gate(page_id, {'Open Questions': 1, **({} if keep_status else {'Entry Status': 1})})
     props = {'Open Questions': encode('Open Questions', text)}
     prov = {'Open Questions': text}
     if not keep_status:
@@ -460,6 +526,7 @@ def cmd_ask(page_id, text, keep_status=False):
     print(f'asked on {page_id}' + (' (status kept)' if keep_status else ''))
 
 def cmd_status(page_id, status):
+    auto_ingest(page_id)
     guard(page_id, {'Entry Status': status})
     api(f'pages/{page_id}', {'properties': {'Entry Status': encode('Entry Status', status)}})
     prov_update(page_id, {'Entry Status': status})
@@ -647,6 +714,260 @@ def cmd_stamp_verified():
         time.sleep(0.35)
     print(f'stamp-verified: {stamped} newly stamped of {len(rows)} Verified')
 
+# ---- web Review decision log (owner writeback, SPEC stage 3) ----
+#
+# The Blackbook web app (owner-only Review) writes Notion itself and logs every decision as ONE page
+# comment `BBWB1 {json}` (and one per undo), authored by its own integration. Vercel cannot commit to
+# git, so provenance lives HERE: ingest turns those comments into set_by jonathan provenance, so the
+# values he set with a button are locked from agents exactly like values he typed in Notion.
+DECISION_PREFIX = 'BBWB1 '
+DECISIONS_DIR = os.path.join(REPO, 'state', 'decisions')
+
+def contract_bot_ids():
+    """The web write integration's bot ids, COMMITTED in blackbook/writeback-contract.json (not secret).
+    The web server refuses BLACKBOOK_WRITEBACK=1 unless its own bot id is listed, so while this is empty
+    no writeback can have happened."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'blackbook', 'writeback-contract.json')
+    with open(path) as f: return list(json.load(f).get('writeback_bot_ids') or [])
+
+def norm_bot_id(x):
+    """Bot ids compare lowercase with dashes stripped, the same rule as the web (normaliseId), because Notion
+    returns dashed uuids and people paste them either way."""
+    return str(x).strip().lower().replace('-', '')
+
+def trusted_bot_ids(extra=None):
+    """Ids of the web app's write integration: the committed list plus the optional env override
+    BLACKBOOK_WRITEBACK_BOT_IDS. The COMMITTED list (blackbook/writeback-contract.json) is the source of truth:
+    the web app trusts only that list and has no env override; the keeper override exists for tests and
+    local runs and must never be used to trust an id the web would refuse. Only comments authored by these are believed: anyone with page access
+    can add a comment, so an unlisted author is ignored (forged log)."""
+    raw = (ENV.get('BLACKBOOK_WRITEBACK_BOT_IDS') or os.environ.get('BLACKBOOK_WRITEBACK_BOT_IDS') or '')
+    ids = {norm_bot_id(x) for x in raw.split(',') if x.strip()} | {norm_bot_id(x) for x in contract_bot_ids()}
+    if extra: ids |= {norm_bot_id(x) for x in extra}
+    return ids
+
+def decode_decision_log(comments, bots):
+    """(decisions in log order, set of undone decision ids) from page comments."""
+    decisions, undone = [], set()
+    for c in comments:
+        if norm_bot_id((c.get('created_by') or {}).get('id') or '') not in {norm_bot_id(b) for b in bots}: continue
+        raw = ''.join(x.get('plain_text', '') for x in c.get('rich_text', []))
+        if not raw.startswith(DECISION_PREFIX): continue
+        try: rec = json.loads(raw[len(DECISION_PREFIX):])
+        except ValueError: continue
+        if not isinstance(rec, dict) or rec.get('v') != 1 or not rec.get('decisionId'): continue
+        if rec.get('kind') == 'undo': undone.add(rec['decisionId'])
+        elif rec.get('kind') == 'decision': decisions.append(rec)
+    return decisions, undone
+
+def _norm(v):
+    if isinstance(v, list): return json.dumps(sorted(v)) if v else ''
+    return (v or '').strip() if isinstance(v, str) or v is None else v
+
+_URL_RE = re.compile(r'^(https?)://([^/?#]+)(.*)$', re.I | re.S)
+
+def url_equivalent(a, b):
+    """Same link: scheme and host ignore case, a bare origin may carry a trailing slash. Nothing else is
+    loosened. Mirrors urlEquivalent in web/src/lib/live/review-schema.ts. Lesson (2026-12-01): the web card once
+    re-spelled stored links (URL.href adds a slash), so equal links compared unequal and a confirmation was lost."""
+    def canon(v):
+        v = (v or '').strip()
+        m = _URL_RE.match(v)
+        if not m: return v
+        return f'{m.group(1).lower()}://{m.group(2).lower()}{"" if m.group(3) == "/" else m.group(3)}'
+    return canon(a) == canon(b)
+
+def same_value(a, b):
+    """Empty (None, '', []) equals empty; lists compare as sets; links compare as url_equivalent; mirrors the
+    web app's sameValue."""
+    if isinstance(a, str) and isinstance(b, str) and _URL_RE.match(a.strip()) and _URL_RE.match(b.strip()):
+        return url_equivalent(a, b)
+    return _norm(a) == _norm(b)
+
+def notes_landed(n, live_notes):
+    """The web app appended its signed line to Notes: the Notes text it was planned against (hash and UTF-8
+    byte length, the log never stores the line) is still an exact prefix and something follows it."""
+    b, before = (live_notes or '').encode('utf-8'), n['before']
+    return len(b) > before['bytes'] and hashlib.sha256(b[:before['bytes']]).hexdigest()[:16] == before['hash']
+
+def ledger_path(page_id):
+    return os.path.join(DECISIONS_DIR, f'{page_id}.json')
+
+def read_ledger(page_id):
+    p = ledger_path(page_id)
+    if not os.path.exists(p): return {'page_id': page_id, 'decisions': {}}
+    with open(p) as f: return json.load(f)
+
+def write_ledger(page_id, ledger):
+    os.makedirs(DECISIONS_DIR, exist_ok=True)
+    with open(ledger_path(page_id), 'w') as f:
+        json.dump(ledger, f, indent=2, ensure_ascii=False)
+
+def _prov_rec(page_id):
+    path = prov_path(page_id)
+    if not os.path.exists(path): return {'page_id': page_id, 'migrated_at': None, 'fields': {}}
+    with open(path) as f: return json.load(f)
+
+def _prov_save(page_id, rec):
+    os.makedirs(os.path.dirname(prov_path(page_id)), exist_ok=True)
+    with open(prov_path(page_id), 'w') as f:
+        json.dump(rec, f, indent=2)
+
+def _notes_prov(rec, live, at, did):
+    """Provenance for a Notes append. Kept apart from the reversible snapshot on purpose (2026-12-01 review):
+    web Undo restores fields but never removes the signed Notes line, so rolling Notes provenance back with
+    them (or skipping it when the undo arrives in the same run) would leave a live line with no record."""
+    rec['fields']['Notes'] = {'value': live.get('Notes'), 'source_url': None, 'verified_at': at,
+                              'set_by': 'jonathan', 'decision_id': did}
+
+def ingest_page(page_id, comments, live, bots, dry_run=False):
+    """Reconcile one page's decision log with provenance. `live` is the page as a plain dict
+    ({property: value}). Returns a list of human-readable actions (also printed).
+
+    Lessons built in (2026-12-01):
+    - Reconcile against LIVE values. A decision is logged BEFORE its Notion write, so a record whose
+      write failed must lock nothing. Only fields whose live value still equals the logged `after`
+      become set_by jonathan.
+    - Idempotent per decision id via the ledger (state/decisions/<page>.json), which also keeps the
+      provenance each decision REPLACED so an undo restores it exactly.
+    - Order matters: an undo seen with its decision in the same run means the decision is never applied.
+    - Rollback is the web app's Undo only (owner-only). Keeper has NO revert command on purpose: it
+      would write judgment fields unguarded, and keeper.py is a standing unattended allow for agents.
+    - Only comments by trusted bot ids count (decode_decision_log). Undo never touches Notes: the
+      web app's Notes append is append-only and the signed line stays."""
+    decisions, undone = decode_decision_log(comments, bots)
+    ledger = read_ledger(page_id)
+    rec = _prov_rec(page_id)
+    actions, changed, prov_dirty = [], False, False
+    for d in decisions:
+        did = d['decisionId']
+        known = ledger['decisions'].get(did)
+        if did in undone:
+            if known and not known.get('undone'):
+                for f, prior in known.get('prior', {}).items():
+                    if f == 'Notes': continue  # the signed line outlives Undo, so its provenance does too
+                    if prior is None: rec['fields'].pop(f, None)
+                    else: rec['fields'][f] = prior
+                rec['answers'] = [a for a in rec.get('answers', []) if a.get('decision_id') != did]
+                known['undone'] = True
+                actions.append(f'undo {did}: restored provenance for {sorted(known.get("prior", {}))}')
+                changed = prov_dirty = True
+                # Mirror the restored LIVE values of the reversed fields into the roster, explicit clears included
+                # (a cleared property is absent from `live`, so it mirrors as None). The forward decision was mirrored,
+                # so without this the roster keeps the undone status and ratings until some later sync (Devin, 2026-12-01).
+                back = {f: live.get(f) for f in known.get('prior', {}) if f not in ('Notes', 'Open Questions')}
+                if back and not dry_run: roster_mirror(page_id, back)
+            elif not known:
+                ledger['decisions'][did] = {'undone': True, 'prior': {}, 'fields': []}
+                actions.append(f'undo {did}: never applied, recorded')
+                changed = True
+                if d.get('notesAppend') and notes_landed(d['notesAppend'], live.get('Notes')):
+                    # Undo never removes the Notes line, so the append still needs its provenance.
+                    at = d.get('at') or datetime.now().isoformat(timespec='seconds')
+                    _notes_prov(rec, live, at, did)
+                    ledger['decisions'][did]['fields'] = ['Notes']
+                    actions.append(f'undo {did}: Notes append is still in Notion, set_by jonathan on Notes')
+                    prov_dirty = True
+            continue
+        if known: continue
+        at = d.get('at') or datetime.now().isoformat(timespec='seconds')
+        applied = {f: v for f, v in (d.get('after') or {}).items() if same_value(live.get(f), v)}
+        notes_in = bool(d.get('notesAppend')) and notes_landed(d['notesAppend'], live.get('Notes'))
+        if not applied and not notes_in:
+            actions.append(f'decision {did}: nothing from it is live yet, skipped')
+            continue
+        prior = {f: rec['fields'].get(f) for f in applied}
+        for f, v in applied.items():
+            rec['fields'][f] = {'value': v, 'source_url': None, 'verified_at': at, 'set_by': 'jonathan', 'decision_id': did}
+        for c in d.get('confirmed') or []:
+            f = c['field']
+            if f in applied or not same_value(live.get(f), c.get('value')): continue
+            prior.setdefault(f, rec['fields'].get(f))
+            kept = {k: v for k, v in (rec['fields'].get(f) or {}).items() if k not in ('unsure', 'confidence')}
+            rec['fields'][f] = {**kept, 'value': c.get('value'), 'source_url': kept.get('source_url'),
+                                'verified_at': at, 'set_by': 'jonathan', 'decision_id': did}
+        for f in d.get('none') or []:
+            if live.get(f): continue
+            prior.setdefault(f, rec['fields'].get(f))
+            rec['fields'][f] = {'value': None, 'source_url': None, 'verified_at': at, 'set_by': 'jonathan',
+                                'confirmed_none': True, 'decision_id': did}
+        if notes_in:
+            _notes_prov(rec, live, at, did)  # deliberately not in `prior`: Undo never reverts a Notes append
+        for a in d.get('answers') or []:
+            rec.setdefault('answers', []).append({'question': a.get('question'), 'answer': a.get('answer'),
+                                                  'field': a.get('field'), 'at': at, 'decision_id': did})
+        touched = sorted(set(prior) | ({'Notes'} if notes_in else set()))
+        ledger['decisions'][did] = {'at': at, 'action': d.get('action'), 'undone': False,
+                                    'prior': prior, 'fields': touched}
+        actions.append(f'decision {did} ({d.get("action")}): set_by jonathan on {touched}')
+        prov_dirty = True
+        mirror = {f: v for f, v in applied.items() if f != 'Open Questions'}
+        if mirror and not dry_run: roster_mirror(page_id, mirror)
+        changed = True
+    if changed and not dry_run:
+        if prov_dirty: _prov_save(page_id, rec)
+        write_ledger(page_id, ledger)
+    for line in actions: print(f'  {page_id}: {line}')
+    return actions
+
+def list_comments(page_id):
+    out, cursor = [], None
+    while True:
+        r = api(f'comments?block_id={page_id}&page_size=100' + (f'&start_cursor={cursor}' if cursor else ''))
+        out += r['results']
+        if not r.get('has_more'): return out
+        cursor = r['next_cursor']
+
+def auto_ingest(page_id):
+    """Per-page ingest at the start of a keeper write/read, so the contract guard sees a decision
+    Jonathan just made in the web Review (provenance only reaches git hourly otherwise). The outcome is
+    recorded in _INGEST: any reason it could not run (no bot ids, KEEPER_NO_INGEST, 403, error) makes
+    ingest_gate refuse agent writes to contract fields on this page. It never raises."""
+    bots = trusted_bot_ids()
+    if not bots: _INGEST[page_id] = None; return  # nothing registered, so nothing to ingest and nothing to fear
+    if os.environ.get('KEEPER_NO_INGEST') or ENV.get('KEEPER_NO_INGEST'): _INGEST[page_id] = 'KEEPER_NO_INGEST is set'; return
+    try:
+        ingest_page(page_id, list_comments(page_id), entry_dict(api(f'pages/{page_id}')), bots)
+        _INGEST[page_id] = None
+    except BaseException as e:
+        if isinstance(e, KeyboardInterrupt): raise
+        _INGEST[page_id] = f'ingest failed: {str(e)[:160]}'
+        print(f'  (decision ingest failed for {page_id}: {e})', file=sys.stderr)
+
+def cmd_ingest_decisions(page=None, since_hours=48, dry_run=False, fixture=None):
+    """Record the web Review decisions as provenance (set_by jonathan). Hourly in CI
+    (.github/workflows/ingest-decisions.yml) and per page at the start of keeper set/status/ask/get.
+
+    Needs the web write integration's bot id in the contract's writeback_bot_ids (or the env override
+    BLACKBOOK_WRITEBACK_BOT_IDS) and a Notion key that can read comments. With no id registered it
+    does nothing and exits 0 (no writeback can have happened); it never trusts an unlisted author.
+    --since HOURS   only pages edited in the last N hours (default 48; ingest is idempotent, overlap is free)
+    --dry-run       print what would change, write nothing (no provenance, ledger or roster)
+    --fixture FILE  JSON {"<page_id>": {"comments": [...], "live": {...}}}: no Notion access at all
+                    (tests, and a safe dry run against a fake log)"""
+    bots = trusted_bot_ids()
+    if not bots:
+        print('ingest-decisions: no writeback bot id registered (contract writeback_bot_ids is empty); nothing to ingest')
+        return
+    total = 0
+    if fixture:
+        for pid, item in json.load(open(fixture)).items():
+            total += len(ingest_page(pid, item['comments'], item['live'], bots, dry_run))
+    else:
+        if page: rows = [api(f'pages/{page}')]
+        else:
+            since = (datetime.now(timezone.utc) - timedelta(hours=since_hours)).strftime('%Y-%m-%dT%H:%M:%SZ')
+            rows = query_all({'timestamp': 'last_edited_time', 'last_edited_time': {'on_or_after': since}})
+        for r in rows:
+            # The query is DISCOVERY only. Comments are read first, then the page again, so an Undo that landed after
+            # the batch read is mirrored from the restored values, not the stale ones (the ledger marks an undo done
+            # for good, so a stale mirror would never be corrected). Same order as auto_ingest (Devin, 2026-12-01).
+            comments = list_comments(r['id'])
+            live = entry_dict(api(f"pages/{r['id']}"))
+            total += len(ingest_page(r['id'], comments, live, bots, dry_run))
+            time.sleep(0.35)
+    print(f'ingest-decisions: {total} actions{" (dry run, nothing written)" if dry_run else ""}')
+
 def cmd_set_notes(page_id, text):
     """Relocate Jonathan's OWN words from the page body into the Notes property.
 
@@ -657,6 +978,8 @@ def cmd_set_notes(page_id, text):
     his text, set_by jonathan, never agent-authored. Do NOT use this to write
     summaries or anything you composed — that is what AI Notes is for.
     """
+    auto_ingest(page_id)
+    ingest_gate(page_id, {'Notes': 1})
     api(f'pages/{page_id}', {'properties': {'Notes': encode('Notes', text)}})
     prov_update(page_id, {'Notes': text}, set_by='jonathan')
     print(f'set Notes on {page_id} (jonathan, relocated from body)')
@@ -813,6 +1136,10 @@ if __name__ == '__main__':
             sys.exit("CONTRACT: set-notes only relocates Jonathan's own body words. Pass --relocated-from-body to confirm.")
         cmd_set_notes(a[1], a[2])
     elif cmd == 'stamp-verified': cmd_stamp_verified()
+    elif cmd == 'ingest-decisions':
+        def opt(fl, default=None):
+            return a[a.index(fl) + 1] if fl in a else default
+        cmd_ingest_decisions(opt('--page'), int(opt('--since', 48)), '--dry-run' in a, opt('--fixture'))
     elif cmd == 'status': cmd_status(a[1], a[2])
     elif cmd == 'upload': cmd_upload(a[1], a[2])
     elif cmd == 'body-reset': cmd_body_reset(a[1])

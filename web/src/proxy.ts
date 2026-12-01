@@ -9,4 +9,4 @@ export async function proxy(request: NextRequest) {
   return denied ?? NextResponse.next({ headers: { "Cache-Control": "private, no-store" } });
 }
 
-export const config = { matcher: ["/explore", "/review", "/shortlist", "/api/search", "/api/media", "/api/review", "/api/review/schema", "/api/review-media"] };
+export const config = { matcher: ["/explore", "/review", "/shortlist", "/api/search", "/api/media", "/api/review", "/api/review/schema", "/api/review/mode", "/api/review/decision", "/api/review/undo", "/api/review-media"] };

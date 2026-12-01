@@ -99,6 +99,40 @@ const validUrl = (value: string) => {
   }
 };
 
+const originOf = (value: string) => {
+  const match = /^(https?):\/\/([^/?#]+)([^]*)$/i.exec(value.trim());
+  if (!match) return value.trim();
+  return `${match[1].toLowerCase()}://${match[2].toLowerCase()}${match[3] === "/" ? "" : match[3]}`;
+};
+/** Same link: scheme and host ignore case, a bare origin may carry a trailing slash. Nothing else is loosened. Keeper has the same rule. */
+export const urlEquivalent = (a: string | null | undefined, b: string | null | undefined) => {
+  const left = (a ?? "").trim();
+  const right = (b ?? "").trim();
+  return left === "" || right === "" ? left === right : originOf(left) === originOf(right);
+};
+
+/**
+ * A pasted link as the page will store it: a full http(s) URL as typed, or a bare host such as
+ * "linkedin.com/in/alex" with https:// added. Null when it is neither (spaces, no dot, other schemes).
+ * The prompt counts a link as an answer only when this is non-null, so a draft the payload would drop
+ * can never clear a question while the field stays empty.
+ */
+export function normalizeUrl(value: string): string | null {
+  const text = value.trim();
+  if (!text) return null;
+  if (validUrl(text)) return text;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^/\s]+\.[^/\s]+:\d+(\/|$)/.test(text)) return null;
+  const guess = `https://${text.replace(/^\/\//, "")}`;
+  return /^https:\/\/[^\s/]+\.[^\s/.]+(?::\d+)?([/?#]\S*)?$/.test(guess) && validUrl(guess) ? guess : null;
+}
+
+/** The href for a stored link, or null when it must not be a link (javascript:, data:, odd schemes). Display layer only. */
+export const linkHref = (value: string | null | undefined) => {
+  const normalized = value ? normalizeUrl(value) : null;
+  // Absolute and canonical, so "https:/host/x" can never resolve against the Review page.
+  return normalized ? new URL(normalized).href : null;
+};
+
 /**
  * The local edit payload: only schema properties, only changed values, only options the schema lists.
  * Anything else is dropped, never passed through. Shadow mode: this is held client-side, never sent.
@@ -115,9 +149,14 @@ export function editPayload(schema: EditField[], original: ReviewEntry, edited: 
       // Values already on the page that are not in the schema stay as they were; they cannot be offered.
       if (!same(list, (before as string[]).filter((item) => field.options.includes(item)))) out[field.name] = [...list, ...kept];
     } else if (field.kind === "url") {
-      const text = typeof value === "string" ? value.trim() : "";
-      if (text && !validUrl(text)) continue;
-      if (!same(text || null, before)) out[field.name] = text || null;
+      const raw = typeof value === "string" ? value.trim() : "";
+      const text = raw ? normalizeUrl(raw) : "";
+      if (text === null) continue;
+      // Only to decide whether anything changed: compare the normalised typed value with the normalised stored one.
+      const stored = typeof before === "string" ? before : null;
+      // A clear is always an edit while anything is stored, even a stored value that is not a valid link.
+      const unchanged = text === "" ? !stored?.trim() : urlEquivalent(text, stored) || urlEquivalent(text, stored && normalizeUrl(stored));
+      if (!unchanged) out[field.name] = text || null;
     } else {
       const text = typeof value === "string" ? value : null;
       if (text !== null && !field.options.includes(text)) continue;
