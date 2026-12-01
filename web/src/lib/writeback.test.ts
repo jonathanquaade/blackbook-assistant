@@ -5,7 +5,8 @@ import { chunkText, encodeRecord, parseLog } from "./live/decision-log";
 import { createEligibilityChecker } from "./live/eligibility";
 import { projectPage, readEligibility } from "./live/projection";
 import { projectReviewEntry } from "./live/review";
-import { entryValue } from "./live/review-schema";
+import { buildEditSchema, editPayload, entryValue } from "./live/review-schema";
+import { confirmSeen } from "./review-approve";
 import { applyDecision, applyUndo, londonDate, planDecision, type DecisionInput } from "./live/writeback";
 import { applyEligibility } from "./live/service";
 import { BOT, createFakeNotion, DECISION, FOREIGN, ID, makePage, SCHEMA, type PageOptions } from "./writeback-fake";
@@ -551,4 +552,49 @@ test("review 5: a retry of a logged write whose fields changed in Notion meanwhi
   assert.equal(retry.http, 409);
   assert.equal(selectOf(fake, "Rating"), "3");
   assert.equal(status(fake), "Needs Review");
+});
+
+// ---- Devin review, second round ----
+
+test("review A: retrying a logged-but-unapplied URL edit works when Notion holds a bare origin", async () => {
+  const { fake, deps } = setup();
+  fake.edit(ID(1), "Website", { type: "url", url: "https://old.example" });
+  const shownBase = shown(Object.keys(JUDGMENT));
+  const retryInput = () => input({ edits: { ...JUDGMENT, Website: "https://new.example" }, base: { ...shownBase, Website: "https://old.example/" } });
+  fake.fail({ verb: "patchPage", status: 500 });
+  assert.equal((await applyDecision(deps, retryInput(), "on")).body.state, "pending");
+  const retry = await applyDecision(deps, retryInput(), "on");
+  assert.equal(retry.body.state, "saved");
+  assert.equal(fake.page(ID(1)).properties.Website.url, "https://new.example");
+  // Undo restores what Notion really held, not the projected spelling
+  await applyUndo(deps, { decisionId: DECISION(1), entryId: ID(1) });
+  assert.equal(fake.page(ID(1)).properties.Website.url, "https://old.example");
+});
+
+test("review B: confirming a link he corrected sends the same normalised value the edit saves", async () => {
+  const fields = buildEditSchema(SCHEMA.properties);
+  const original = projectReviewEntry(makePage(ID(1)), { verdict: null, manifest: [] }).entry;
+  const gate = { ...JUDGMENT, Website: "alex.design" };
+  const seen = confirmSeen(fields, original, gate, "Website");
+  assert.equal(seen, "https://alex.design");
+  const out = await applyDecision(setup().deps, input({ edits: editPayload(fields, original, gate), confirmations: [{ field: "Website", value: seen as string }] }), "on");
+  assert.equal(out.body.state, "saved");
+  // a draft the payload drops is not confirmed at all, and an untouched field keeps the value he saw
+  assert.equal(confirmSeen(fields, original, { Website: "not a link" }, "Website"), undefined);
+  assert.equal(confirmSeen(fields, original, {}, "Website"), "https://example.com/");
+});
+
+test("review C: a None on one link of an unfinished two-link question is recorded, and the question stays open", async () => {
+  const q = "1. Instagram and LinkedIn links?";
+  const partial = { questionIndex: 0, question: "Instagram and LinkedIn links?", answer: "None (partial)", none: ["Instagram"], partial: true };
+  const { fake, deps } = setup({ openQuestions: q });
+  const out = await applyDecision(deps, input({ answers: [partial], seenOpenQuestions: q }), "on");
+  assert.equal(out.body.state, "saved");
+  const record = logOf(fake).decisions.get(DECISION(1))!;
+  assert.deepEqual(record.none, ["Instagram"]);
+  assert.equal(plainOf(fake, "Open Questions"), q, "the question is not cleared");
+  assert.deepEqual(record.answers, [], "a partial answer is not logged as an answer");
+  // still validated against the live question list
+  const stale = setup({ openQuestions: "1. Something else?" });
+  assert.equal((await applyDecision(stale.deps, input({ answers: [partial], seenOpenQuestions: "1. Something else?" }), "on")).http, 409);
 });

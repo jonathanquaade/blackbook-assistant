@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
 import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
-import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, fieldHasValue, noneFields, noneKey, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
+import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, confirmSeen, fieldHasValue, noneFields, noneKey, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
 import { advance, countsAsDecided, decide, decisionLocked, decisionPayload, isKnowQuestion, markSent, markSync, parseQueue, problemIds, saveEdits, undo, undoDecision, WOULD_SET, type Action, type Decision, type QueueState, type SyncState } from "@/lib/review-queue";
@@ -790,9 +790,19 @@ function LiveEntry({
       const single = only && !declined && !noneOf.length && only.kind !== "multi" && only.kind !== "url" && valueText(only) ? { field: only.name, value: valueText(only) } : undefined;
       return { index: q.index, question: q.text, answer: noneOf.length === q.fields.length && !text ? "None" : text || value || "Confirmed", ...(single ? { fieldSet: single } : {}), ...(noneOf.length ? { none: noneOf } : {}) };
     });
+    // A None on some links of a question he did not finish is still recorded; the question stays open.
+    for (const q of gate.questions) {
+      if (questionDone(q)) continue;
+      const noneOf = noneFields(qNone, q.index, q.fields.map((f) => f.name));
+      if (noneOf.length) answersOut.push({ index: q.index, question: q.text, answer: "None (partial)", none: noneOf, partial: true });
+    }
+    const confirmValues = { ...(edits ?? {}), ...gateValues };
     const confirmations: PromptResult["confirmations"] = gate.unsure
       .filter(unsureDone)
-      .map((u) => ({ field: u.field.name, reason: u.reason, value: valueText(u.field), looksRight: !(u.field.name in gateValues), seen: (gateValues[u.field.name] ?? entryValue(entry, u.field.name)) as string | string[] | null }));
+      .flatMap((u) => {
+        const seen = confirmSeen(schema, original, confirmValues, u.field.name);
+        return seen === undefined ? [] : [{ field: u.field.name, reason: u.reason, value: valueText(u.field), looksRight: !(u.field.name in gateValues), seen }];
+      });
     // One answer, two effects: it is appended to Notes (know) AND clears the open question. The question's
     // answer only points at Notes, so the decision log never holds his words.
     if (gate.knowQuestion && knowText.trim()) answersOut.push({ index: gate.knowQuestion.index, question: gate.knowQuestion.text, answer: "Added to Notes" });

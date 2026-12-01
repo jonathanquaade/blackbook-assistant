@@ -1,4 +1,4 @@
-import { entryValue, mergeEdits, normalizeUrl, type EditField, type EditValue, type EditValues } from "./live/review-schema";
+import { editPayload, entryValue, mergeEdits, normalizeUrl, type EditField, type EditValue, type EditValues } from "./live/review-schema";
 import type { ReviewEntry } from "./live/review";
 import { answerQuestion, confirmField, decide, decisionLocked, saveEdits, setKnow, type QueueState } from "./review-queue";
 
@@ -204,7 +204,7 @@ export function questionFields(question: string, schema: EditField[]): EditField
 /** Everything Jonathan did inside "Before you approve", applied to the local store in one step. */
 export interface PromptResult {
   payload: EditValues;
-  answers: { index: number; question: string; answer: string; fieldSet?: { field: string; value: string }; none?: string[] }[];
+  answers: { index: number; question: string; answer: string; fieldSet?: { field: string; value: string }; none?: string[]; partial?: boolean }[];
   confirmations: { field: string; reason: string | null; value: string; looksRight: boolean; seen?: EditValue }[];
   know: string;
 }
@@ -212,9 +212,26 @@ export function approvePrompt(state: QueueState, entryId: string, result: Prompt
   if (decisionLocked(state, entryId)) return state;
   const snapshot = { edits: state.edits[entryId], answers: state.answers[entryId], confirmed: state.confirmed[entryId], know: state.know[entryId] };
   let next = saveEdits(state, entryId, result.payload);
-  for (const item of result.answers) next = answerQuestion(next, entryId, item.index, item.question, item.answer, item.fieldSet, undefined, item.none);
+  for (const item of result.answers) next = answerQuestion(next, entryId, item.index, item.question, item.answer, item.fieldSet, undefined, item.none, item.partial);
   for (const item of result.confirmations) next = confirmField(next, entryId, item.field, item.reason, item.value, item.looksRight, undefined, item.seen);
   if (result.know.trim()) next = setKnow(next, entryId, result.know);
   const decided = decide(next, entryId, "approve", "");
   return { ...decided, decisions: { ...decided.decisions, [entryId]: { ...decided.decisions[entryId], snapshot } } };
+}
+
+/**
+ * The value to send as "he saw this" when he confirms a flagged field: what the saved edit will hold (a link
+ * he typed without https:// is normalised exactly as editPayload saves it), else the value on the card.
+ * Undefined when he typed a draft the payload drops: that is not a confirmation of anything.
+ */
+export function confirmSeen(schema: EditField[], original: ReviewEntry, values: EditValues, name: string): EditValue | undefined {
+  const field = schema.find((candidate) => candidate.name === name);
+  if (!field) return undefined;
+  if (name in values) {
+    const saved = editPayload(schema, original, values);
+    if (name in saved) return saved[name];
+    const draft = values[name];
+    if (field.kind === "url" && typeof draft === "string" && draft.trim() !== "" && normalizeUrl(draft) === null) return undefined;
+  }
+  return entryValue(original, name);
 }

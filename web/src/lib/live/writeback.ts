@@ -23,7 +23,7 @@ export interface DecisionInput {
   base: EditValues;
   /** The Open Questions text the browser showed him, to detect that it changed since. */
   seenOpenQuestions: string;
-  answers: (LoggedAnswer & { none?: string[] })[];
+  answers: (LoggedAnswer & { none?: string[]; partial?: boolean })[];
   /** Each confirmed field with the value he was looking at; it must still be the value that would be confirmed. */
   confirmations: { field: string; value: Val }[];
   know: string;
@@ -209,7 +209,9 @@ export function planDecision(schema: WbSchema, page: NotionPage, input: Decision
   const before: Record<string, Val> = {};
   const after: Record<string, Val> = {};
   for (const [name, value] of Object.entries(changed)) {
-    before[name] = entryValue(original, name);
+    // Raw Notion value, not the card's projection (which adds a slash to a bare origin): Undo and the retry guard compare it with the page.
+    const type = schema.properties[name]?.type;
+    before[name] = type ? readValue(page, name, type) : entryValue(original, name);
     after[name] = value;
   }
 
@@ -222,8 +224,10 @@ export function planDecision(schema: WbSchema, page: NotionPage, input: Decision
     for (const answer of input.answers) {
       if (answer.questionIndex !== null) {
         if ((list[answer.questionIndex] ?? "").trim() !== answer.question.trim()) return conflict("The open questions changed in Notion. Review the entry again.");
+        if (answer.partial) continue; // None for some links only: validated below, the question stays open
         answered.add(answer.questionIndex);
       }
+      if (answer.partial) continue;
       logged.push({ questionIndex: answer.questionIndex, question: answer.question, answer: answer.answer, ...(answer.field ? { field: answer.field } : {}) });
     }
   }

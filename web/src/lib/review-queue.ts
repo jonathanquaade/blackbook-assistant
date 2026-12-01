@@ -46,6 +46,8 @@ export interface Answer {
   fieldSet?: { field: string; value: string };
   /** Link fields of the question he marked None (never the question's other links). */
   none?: string[];
+  /** A None for some links of a question he did not finish: recorded, but the question stays open. */
+  partial?: boolean;
   /** For a confirmation: the typed value he was looking at when he confirmed it. */
   seen?: EditValue;
   at: string;
@@ -182,11 +184,12 @@ export function answerQuestion(
   fieldSet?: { field: string; value: string },
   at = new Date().toISOString(),
   none?: string[],
+  partial?: boolean,
 ): QueueState {
   const mine = { ...(state.answers[entryId] ?? {}) };
   const clean = answer.trim();
   if (!clean) delete mine[String(questionIndex)];
-  else mine[String(questionIndex)] = { entryId, questionIndex, question, answer: clean, ...(fieldSet ? { fieldSet } : {}), ...(none?.length ? { none } : {}), at };
+  else mine[String(questionIndex)] = { entryId, questionIndex, question, answer: clean, ...(fieldSet ? { fieldSet } : {}), ...(none?.length ? { none } : {}), ...(partial ? { partial } : {}), at };
   const next = { ...state, answers: { ...state.answers, [entryId]: mine } };
   return fieldSet && clean ? { ...next, edits: { ...next.edits, [entryId]: { ...(next.edits[entryId] ?? {}), [fieldSet.field]: fieldSet.value } } } : next;
 }
@@ -241,7 +244,7 @@ export interface DecisionPayload {
   edits: EditValues;
   base: EditValues;
   seenOpenQuestions: string;
-  answers: { questionIndex: number | null; question: string; answer: string; fieldSet?: { field: string; value: string }; none?: string[] }[];
+  answers: { questionIndex: number | null; question: string; answer: string; fieldSet?: { field: string; value: string }; none?: string[]; partial?: boolean }[];
   confirmations: { field: string; value: EditValue }[];
   know: string;
 }
@@ -259,7 +262,7 @@ export function decisionPayload(state: QueueState, entryId: string): DecisionPay
     edits: decision.edits ?? {},
     base: decision.base ?? {},
     seenOpenQuestions: decision.seen ?? "",
-    answers: useAnswers ? answers.map(({ questionIndex, question, answer, fieldSet, none }) => ({ questionIndex, question, answer, ...(fieldSet ? { fieldSet } : {}), ...(none?.length ? { none } : {}) })) : [],
+    answers: useAnswers ? answers.map(({ questionIndex, question, answer, fieldSet, none, partial }) => ({ questionIndex, question, answer, ...(fieldSet ? { fieldSet } : {}), ...(none?.length ? { none } : {}), ...(partial ? { partial } : {}) })) : [],
     confirmations: useAnswers ? Object.entries(state.confirmed[entryId] ?? {}).map(([field, item]) => ({ field, value: item.seen ?? null })) : [],
     know: decision.action === "approve" ? (state.know[entryId]?.answer ?? "") : "",
   };

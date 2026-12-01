@@ -49,7 +49,7 @@ export function checkDecision(body: unknown): Parsed<DecisionInput> {
   if (!cleanEdits) return fail("Invalid request: edits.");
   const cleanBase = values(base);
   if (!cleanBase) return fail("Invalid request: base.");
-  const cleanAnswers: (LoggedAnswer & { none?: string[] })[] = [];
+  const cleanAnswers: (LoggedAnswer & { none?: string[]; partial?: boolean })[] = [];
   if (answers !== undefined) {
     if (!Array.isArray(answers) || answers.length > 50) return fail("Invalid request: answers.");
     for (const item of answers) {
@@ -59,7 +59,7 @@ export function checkDecision(body: unknown): Parsed<DecisionInput> {
       const field = obj(item.fieldSet) && str(item.fieldSet.field, 80) ? item.fieldSet.field : undefined;
       const none = item.none;
       if (none !== undefined && (!Array.isArray(none) || none.length > 10 || !none.every((name) => str(name, 80)))) return fail("Invalid request: answers.");
-      cleanAnswers.push({ questionIndex: index as number | null, question: item.question, answer: item.answer, ...(field ? { field } : {}), ...(none?.length ? { none: none as string[] } : {}) });
+      cleanAnswers.push({ questionIndex: index as number | null, question: item.question, answer: item.answer, ...(field ? { field } : {}), ...(none?.length ? { none: none as string[] } : {}), ...(item.partial === true ? { partial: true } : {}) });
     }
   }
   const cleanConfirmations: { field: string; value: Val }[] = [];
