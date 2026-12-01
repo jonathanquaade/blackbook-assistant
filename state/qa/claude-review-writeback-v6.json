@@ -1,0 +1,26 @@
+{
+  "branch": "claude/review-writeback",
+  "commit": "6ac99eb",
+  "base": "1df2972",
+  "reviewed": "2026-12-01",
+  "verdict": "pass",
+  "checks": {
+    "npm ci": "ok, 0 vulnerabilities",
+    "npm test": "205 pass, 0 fail",
+    "lint": "ok, max-warnings 0",
+    "typecheck": "ok",
+    "build": "ok",
+    "smoke": "ok",
+    "unittest scripts/tests": "36 ok"
+  },
+  "confirmed": [
+    "Message reachable from every refused path: buttons (live-review.tsx:891-899) and A/R/X keys (579-581) all go through choose(), which calls onLocked() when locked (535-536); onDecide (278-281) also sets it for any other caller. The undo bar renders syncError as role=alert (407-411) and is always mounted.",
+    "Cannot block a legitimate decision: lockedNotice is null after undo, for conflict, for shadow and for an empty queue (writeback-client.test.ts new test); decide() guard unchanged. Undo success calls setSyncError('') (316) so the line clears.",
+    "writeback_bot_ids is [] in blackbook/writeback-contract.json:31 and WRITEBACK_BOT_IDS is [] in web/src/lib/live/writeback-contract.ts:26; test_writeback_contract.py:106 asserts empty; no fake id in src."
+  ],
+  "findings": [
+    {"severity": "nit", "where": "web/src/components/live-review.tsx:316,359", "issue": "The locked message is cleared only by a successful Undo or the next locked attempt. If he navigates to another entry the stale 'Undo it first' line for the previous entry stays in the undo bar until then. Harmless, does not block decisions.", "fix": "clear syncError when index changes or when a decision is made"},
+    {"severity": "nit", "where": "web/src/lib/writeback-client.test.ts:154", "issue": "Test covers the pure lockedNotice helper only; the component wiring (onLocked into the alert) is not unit-tested. Engineer's browser screenshot covers it.", "fix": "optional component test"}
+  ],
+  "browser_rerun": "not done, judged unnecessary: wiring read directly"
+}
