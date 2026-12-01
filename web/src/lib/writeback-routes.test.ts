@@ -181,7 +181,7 @@ test("live mode is refused unless the write key's own bot id is in the committed
     assert.equal((await decisionRoute(post("/api/review/decision", body()))).status, 403);
     assert.equal((await undoRoute(post("/api/review/undo", { decisionId: DECISION(1), entryId: ID(1) }))).status, 403);
     assert.equal(fake.writes().length, 0);
-    assert.deepEqual(await (await modeRoute(get("/api/review/mode"))).json(), { mode: "off", pilotCount: 0 });
+    assert.deepEqual(await (await modeRoute(get("/api/review/mode"))).json(), { mode: "off", reason: "write bot not listed", writeBotId: BOT });
   });
   // a different integration's id: refused
   await withCommitted(["someone-else"], () => withEnv(live, async () => assert.equal((await resolveWriteback(bot(BOT))).mode, "off")));
@@ -197,6 +197,18 @@ test("live mode is refused unless the write key's own bot id is in the committed
   await withCommitted([BOT.toUpperCase()], () => withEnv(live, async () => assert.equal((await resolveWriteback(bot(BOT.replace(/(.{8})(.{4})/, "$1-$2-")))).mode, "on")));
   // an env var can never stand in for the committed list: empty committed list + env = refused
   await withCommitted([], () => withEnv({ ...live, BLACKBOOK_WRITEBACK_BOT_IDS: BOT }, async () => assert.equal((await resolveWriteback(bot(BOT))).mode, "off")));
+  // setup: key set, id not listed: the owner-only mode route hands back the bot id (never the key)
+  await withCommitted([], () => withEnv({ NOTION_WRITE_API_KEY: "secret-write-key" }, async () => {
+    setWritebackDepsForTest(createFakeNotion([makePage(ID(1))]).deps);
+    const text = JSON.stringify(await (await modeRoute(get("/api/review/mode"))).json());
+    assert.deepEqual(JSON.parse(text), { mode: "off", reason: "write bot not listed", writeBotId: BOT });
+    assert.ok(!text.includes("secret-write-key"));
+  }));
+  // once listed, the id is no longer offered
+  await withCommitted([BOT], () => withEnv({ NOTION_WRITE_API_KEY: "k" }, async () => {
+    setWritebackDepsForTest(createFakeNotion([makePage(ID(1))]).deps);
+    assert.deepEqual(await (await modeRoute(get("/api/review/mode"))).json(), { mode: "off", pilotCount: 0 });
+  }));
   // dry and off never ask Notion who the bot is
   asked = 0;
   await withEnv({ BLACKBOOK_WRITEBACK: "dry" }, async () => assert.equal((await resolveWriteback(bot(BOT))).mode, "dry"));

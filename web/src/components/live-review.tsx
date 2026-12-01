@@ -22,6 +22,8 @@ interface WritebackMode {
   mode: "off" | "dry" | "on";
   /** How many entries are in the pilot. The ids stay on the server, which answers shadow for the rest. */
   pilotCount: number;
+  /** Setup only: the write key's bot id when it is not yet in the committed list. Not a secret. */
+  writeBotId?: string;
 }
 interface DryPlan {
   fields: { name: string; from: unknown; to: unknown }[];
@@ -344,7 +346,9 @@ export function LiveReview() {
           modeNote={
             mode.mode === "dry"
               ? "Dry run: decisions are planned against Notion, nothing is saved"
-              : saves()
+              : mode.writeBotId
+                ? `Saving is ready: send Claude this id to enable: ${mode.writeBotId}`
+                : saves()
                 ? `Live pilot: ${mode.pilotCount} ${mode.pilotCount === 1 ? "entry saves" : "entries save"} to Notion (undo is available); all others stay shadow`
                 : "Shadow mode: not saved to Notion"
           }

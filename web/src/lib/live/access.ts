@@ -76,3 +76,14 @@ export async function resolveWriteback(botId: () => Promise<string>, committed: 
     return { mode: "off", pilot: null, refused: "The write integration could not be identified." };
   }
 }
+
+/** Setup help: the write key's bot id when a write key is set but that id is not in the committed list, else null. */
+export async function unlistedWriteBot(botId: () => Promise<string>, committed: readonly string[] = WRITEBACK_BOT_IDS): Promise<string | null> {
+  if (!liveSetting("NOTION_WRITE_API_KEY")) return null;
+  try {
+    const id = await botId();
+    return allowedBotIds(committed).includes(normaliseId(id)) ? null : id;
+  } catch {
+    return null;
+  }
+}
