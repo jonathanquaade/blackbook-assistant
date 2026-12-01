@@ -23,13 +23,18 @@ Usage:
       relocate Jonathan's OWN body commentary into Notes (only sanctioned Notes write)
   keeper.py status PAGE_ID STATUS   set Entry Status (Verified is refused)
   keeper.py stamp-verified          stamp Status Last Verified on newly Verified entries
+  keeper.py ingest-decisions [--page ID] [--since HOURS] [--dry-run] [--fixture FILE]
+      turn the web Review decision log (Notion page comments) into set_by jonathan provenance
+  keeper.py revert-decision PAGE_ID DECISION_ID [--dry-run] [--force] [--fixture FILE]
+      roll one web Review decision back from its logged before-snapshot
   keeper.py upload PAGE_ID FILE...  upload images: Images property + page-body blocks
   keeper.py log TEXT                append timestamped line to state/browser-log.md
 """
 import json, mimetypes, os, sys, time, urllib.error, urllib.request, uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# KEEPER_REPO lets tests point provenance, ledgers and the roster at a temp directory.
+REPO = os.environ.get('KEEPER_REPO') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def load_env():
     env = dict(os.environ)
@@ -171,7 +176,10 @@ def encode(field, value):
     if t == 'select': return {'select': {'name': value}}
     if t == 'multi_select': return {'multi_select': [{'name': v} for v in value]}
     if t in ('url', 'email', 'number'): return {t: value}
-    if t == 'rich_text': return {'rich_text': [{'text': {'content': value}}]}
+    if t == 'rich_text':
+        # Notion caps one rich_text item at 2000 characters; longer text must be several items
+        # (the web Review writeback wrote a long Revisit note and hit this, 2026-12-01).
+        return {'rich_text': [{'text': {'content': value[i:i + 1900]}} for i in range(0, len(value), 1900)]}
     if t == 'title': return {'title': [{'text': {'content': value}}]}
     if t == 'date': return {'date': {'start': value}}
     if t == 'relation': return {'relation': [{'id': v} for v in value]}
@@ -344,7 +352,17 @@ def cmd_lease(action, page_id, phase=None, agent=None, run_id=None):
         sys.exit('lease set|clear|list')
 
 def cmd_get(page_id):
-    print(json.dumps(entry_dict(api(f'pages/{page_id}')), indent=2, ensure_ascii=False))
+    auto_ingest(page_id)
+    out = entry_dict(api(f'pages/{page_id}'))
+    # What Jonathan told the web Review that has no Notion field of its own: free-text answers (fold them
+    # into AI Notes, hedged and dated) and links he answered None for (do NOT search or ask again).
+    path = prov_path(page_id)
+    if os.path.exists(path):
+        rec = json.load(open(path))
+        if rec.get('answers'): out['_jonathan_answers'] = rec['answers']
+        none = [f for f, v in rec.get('fields', {}).items() if v.get('confirmed_none')]
+        if none: out['_confirmed_none'] = none
+    print(json.dumps(out, indent=2, ensure_ascii=False))
 
 def archive_raw(page_id, label, text):
     d = os.path.join(REPO, 'assets', page_id)
@@ -401,6 +419,7 @@ def cmd_set(page_id, payload, source_url=None, from_jonathan=False, unsure=None,
             if f == 'Notes': sys.exit("CONTRACT: Notes is Jonathan's page-side field; his note text belongs in Source.")
             if f == 'Entry Status': sys.exit('CONTRACT: status flows stay agent-managed; he flips Verified in Notion.')
     else:
+        auto_ingest(page_id)
         guard(page_id, fields)
     if 'Name' in fields:
         # mechanical guarantee: the raw title (Jonathan's clip notes live there)
@@ -449,6 +468,7 @@ def cmd_ask(page_id, text, keep_status=False):
     # --keep-status records the Open Questions without advancing the status.
     # (Lesson 2026-07-11: scouts filing an Open Question were auto-dragged into
     # Jonathan's review inbox imageless, before the gate. Fix the tool, not each run.)
+    auto_ingest(page_id)
     props = {'Open Questions': encode('Open Questions', text)}
     prov = {'Open Questions': text}
     if not keep_status:
@@ -460,6 +480,7 @@ def cmd_ask(page_id, text, keep_status=False):
     print(f'asked on {page_id}' + (' (status kept)' if keep_status else ''))
 
 def cmd_status(page_id, status):
+    auto_ingest(page_id)
     guard(page_id, {'Entry Status': status})
     api(f'pages/{page_id}', {'properties': {'Entry Status': encode('Entry Status', status)}})
     prov_update(page_id, {'Entry Status': status})
@@ -647,6 +668,231 @@ def cmd_stamp_verified():
         time.sleep(0.35)
     print(f'stamp-verified: {stamped} newly stamped of {len(rows)} Verified')
 
+# ---- web Review decision log (owner writeback, SPEC stage 3) ----
+#
+# The Blackbook web app (owner-only Review) writes Notion itself and logs every decision as ONE page
+# comment `BBWB1 {json}` (and one per undo), authored by its own integration. Vercel cannot commit to
+# git, so provenance lives HERE: ingest turns those comments into set_by jonathan provenance, so the
+# values he set with a button are locked from agents exactly like values he typed in Notion.
+DECISION_PREFIX = 'BBWB1 '
+DECISIONS_DIR = os.path.join(REPO, 'state', 'decisions')
+
+def trusted_bot_ids(extra=None):
+    """Ids of the web app's write integration. Only comments authored by these are believed:
+    anyone with page access can add a comment, so an unlisted author is ignored (forged log)."""
+    raw = (ENV.get('BLACKBOOK_WRITEBACK_BOT_IDS') or os.environ.get('BLACKBOOK_WRITEBACK_BOT_IDS') or '')
+    ids = {x.strip() for x in raw.split(',') if x.strip()}
+    if extra: ids |= set(extra)
+    return ids
+
+def decode_decision_log(comments, bots):
+    """(decisions in log order, set of undone decision ids) from page comments."""
+    decisions, undone = [], set()
+    for c in comments:
+        if (c.get('created_by') or {}).get('id') not in bots: continue
+        raw = ''.join(x.get('plain_text', '') for x in c.get('rich_text', []))
+        if not raw.startswith(DECISION_PREFIX): continue
+        try: rec = json.loads(raw[len(DECISION_PREFIX):])
+        except ValueError: continue
+        if not isinstance(rec, dict) or rec.get('v') != 1 or not rec.get('decisionId'): continue
+        if rec.get('kind') == 'undo': undone.add(rec['decisionId'])
+        elif rec.get('kind') == 'decision': decisions.append(rec)
+    return decisions, undone
+
+def _norm(v):
+    if isinstance(v, list): return json.dumps(sorted(v)) if v else ''
+    return (v or '').strip() if isinstance(v, str) or v is None else v
+
+def same_value(a, b):
+    """Empty (None, '', []) equals empty; lists compare as sets; mirrors the web app's sameValue."""
+    return _norm(a) == _norm(b)
+
+def ledger_path(page_id):
+    return os.path.join(DECISIONS_DIR, f'{page_id}.json')
+
+def read_ledger(page_id):
+    p = ledger_path(page_id)
+    if not os.path.exists(p): return {'page_id': page_id, 'decisions': {}}
+    with open(p) as f: return json.load(f)
+
+def write_ledger(page_id, ledger):
+    os.makedirs(DECISIONS_DIR, exist_ok=True)
+    with open(ledger_path(page_id), 'w') as f:
+        json.dump(ledger, f, indent=2, ensure_ascii=False)
+
+def _prov_rec(page_id):
+    path = prov_path(page_id)
+    if not os.path.exists(path): return {'page_id': page_id, 'migrated_at': None, 'fields': {}}
+    with open(path) as f: return json.load(f)
+
+def _prov_save(page_id, rec):
+    os.makedirs(os.path.dirname(prov_path(page_id)), exist_ok=True)
+    with open(prov_path(page_id), 'w') as f:
+        json.dump(rec, f, indent=2)
+
+def ingest_page(page_id, comments, live, bots, dry_run=False):
+    """Reconcile one page's decision log with provenance. `live` is the page as a plain dict
+    ({property: value}). Returns a list of human-readable actions (also printed).
+
+    Lessons built in (2026-12-01):
+    - Reconcile against LIVE values. A decision is logged BEFORE its Notion write, so a record whose
+      write failed must lock nothing. Only fields whose live value still equals the logged `after`
+      become set_by jonathan.
+    - Idempotent per decision id via the ledger (state/decisions/<page>.json), which also keeps the
+      provenance each decision REPLACED so an undo restores it exactly.
+    - Order matters: an undo seen with its decision in the same run means the decision is never applied.
+    - Only comments by trusted bot ids count (decode_decision_log). Undo never touches Notes: the
+      web app's Notes append is append-only and the signed line stays."""
+    decisions, undone = decode_decision_log(comments, bots)
+    ledger = read_ledger(page_id)
+    rec = _prov_rec(page_id)
+    actions, changed, prov_dirty = [], False, False
+    for d in decisions:
+        did = d['decisionId']
+        known = ledger['decisions'].get(did)
+        if did in undone:
+            if known and not known.get('undone'):
+                for f, prior in known.get('prior', {}).items():
+                    if prior is None: rec['fields'].pop(f, None)
+                    else: rec['fields'][f] = prior
+                rec['answers'] = [a for a in rec.get('answers', []) if a.get('decision_id') != did]
+                known['undone'] = True
+                actions.append(f'undo {did}: restored provenance for {sorted(known.get("prior", {}))}')
+                changed = prov_dirty = True
+            elif not known:
+                ledger['decisions'][did] = {'undone': True, 'prior': {}, 'fields': []}
+                actions.append(f'undo {did}: never applied, recorded')
+                changed = True
+            continue
+        if known: continue
+        at = d.get('at') or datetime.now().isoformat(timespec='seconds')
+        applied = {f: v for f, v in (d.get('after') or {}).items() if same_value(live.get(f), v)}
+        notes_in = bool(d.get('notesAppend')) and d['notesAppend'] in (live.get('Notes') or '')
+        if not applied and not notes_in:
+            actions.append(f'decision {did}: nothing from it is live yet, skipped')
+            continue
+        prior = {f: rec['fields'].get(f) for f in applied}
+        for f, v in applied.items():
+            rec['fields'][f] = {'value': v, 'source_url': None, 'verified_at': at, 'set_by': 'jonathan', 'decision_id': did}
+        for c in d.get('confirmed') or []:
+            f = c['field']
+            if f in applied or not same_value(live.get(f), c.get('value')): continue
+            prior.setdefault(f, rec['fields'].get(f))
+            kept = {k: v for k, v in (rec['fields'].get(f) or {}).items() if k not in ('unsure', 'confidence')}
+            rec['fields'][f] = {**kept, 'value': c.get('value'), 'source_url': kept.get('source_url'),
+                                'verified_at': at, 'set_by': 'jonathan', 'decision_id': did}
+        for f in d.get('none') or []:
+            if live.get(f): continue
+            prior.setdefault(f, rec['fields'].get(f))
+            rec['fields'][f] = {'value': None, 'source_url': None, 'verified_at': at, 'set_by': 'jonathan',
+                                'confirmed_none': True, 'decision_id': did}
+        if notes_in:
+            prior.setdefault('Notes', rec['fields'].get('Notes'))
+            rec['fields']['Notes'] = {'value': live.get('Notes'), 'source_url': None, 'verified_at': at,
+                                      'set_by': 'jonathan', 'decision_id': did}
+        for a in d.get('answers') or []:
+            rec.setdefault('answers', []).append({'question': a.get('question'), 'answer': a.get('answer'),
+                                                  'field': a.get('field'), 'at': at, 'decision_id': did})
+        touched = sorted(prior)
+        ledger['decisions'][did] = {'at': at, 'action': d.get('action'), 'undone': False,
+                                    'prior': prior, 'fields': touched}
+        actions.append(f'decision {did} ({d.get("action")}): set_by jonathan on {touched}')
+        prov_dirty = True
+        mirror = {f: v for f, v in applied.items() if f != 'Open Questions'}
+        if mirror and not dry_run: roster_mirror(page_id, mirror)
+        changed = True
+    if changed and not dry_run:
+        if prov_dirty: _prov_save(page_id, rec)
+        write_ledger(page_id, ledger)
+    for line in actions: print(f'  {page_id}: {line}')
+    return actions
+
+def list_comments(page_id):
+    out, cursor = [], None
+    while True:
+        r = api(f'comments?block_id={page_id}&page_size=100' + (f'&start_cursor={cursor}' if cursor else ''))
+        out += r['results']
+        if not r.get('has_more'): return out
+        cursor = r['next_cursor']
+
+def auto_ingest(page_id):
+    """Cheap per-page ingest at the start of a keeper write/read, so the contract guard sees a
+    decision Jonathan just made in the web Review (provenance only reaches git hourly otherwise).
+    Skipped without trusted bot ids or with KEEPER_NO_INGEST=1; a failure only warns."""
+    bots = trusted_bot_ids()
+    if not bots or os.environ.get('KEEPER_NO_INGEST') or ENV.get('KEEPER_NO_INGEST'): return
+    try:
+        ingest_page(page_id, list_comments(page_id), entry_dict(api(f'pages/{page_id}')), bots)
+    except SystemExit as e:
+        print(f'  (decision ingest skipped for {page_id}: {e})', file=sys.stderr)
+
+def cmd_ingest_decisions(page=None, since_hours=48, dry_run=False, fixture=None):
+    """Record the web Review decisions as provenance (set_by jonathan). Hourly in CI
+    (.github/workflows/ingest-decisions.yml) and per page at the start of keeper set/status/ask/get.
+
+    Needs BLACKBOOK_WRITEBACK_BOT_IDS (the web write integration's user id, comma separated) and a
+    Notion key that can read comments; without the ids it refuses rather than trusting anybody.
+    --since HOURS   only pages edited in the last N hours (default 48; ingest is idempotent, overlap is free)
+    --dry-run       print what would change, write nothing (no provenance, ledger or roster)
+    --fixture FILE  JSON {"<page_id>": {"comments": [...], "live": {...}}}: no Notion access at all
+                    (tests, and a safe dry run against a fake log)"""
+    bots = trusted_bot_ids()
+    if not bots: sys.exit('ingest-decisions needs BLACKBOOK_WRITEBACK_BOT_IDS (the web write integration user id)')
+    total = 0
+    if fixture:
+        for pid, item in json.load(open(fixture)).items():
+            total += len(ingest_page(pid, item['comments'], item['live'], bots, dry_run))
+    else:
+        if page: rows = [api(f'pages/{page}')]
+        else:
+            since = (datetime.now(timezone.utc) - timedelta(hours=since_hours)).strftime('%Y-%m-%dT%H:%M:%SZ')
+            rows = query_all({'timestamp': 'last_edited_time', 'last_edited_time': {'on_or_after': since}})
+        for r in rows:
+            total += len(ingest_page(r['id'], list_comments(r['id']), entry_dict(r), bots, dry_run))
+            time.sleep(0.35)
+    print(f'ingest-decisions: {total} actions{" (dry run, nothing written)" if dry_run else ""}')
+
+def cmd_revert_decision(page_id, decision_id, dry_run=False, force=False, fixture=None):
+    """Roll ONE web Review decision back from its logged before-snapshot, without the web app.
+
+    The server-independent rollback: the decision log (page comment) holds exactly what the decision
+    replaced. Refuses when the live page no longer equals what the decision wrote (someone changed it
+    since) unless --force. Restores provenance from the ledger (run ingest-decisions first if the
+    decision was never ingested). Does NOT remove a Notes line: Notes is append-only and his words stay.
+    This is the one keeper path allowed to write judgment fields back (to the values they had), because
+    it only ever restores a snapshot Jonathan's own button press replaced. It writes no log comment
+    (keeper is not the trusted author); the ledger records the revert so ingest never re-applies it."""
+    bots = trusted_bot_ids()
+    if not bots: sys.exit('revert-decision needs BLACKBOOK_WRITEBACK_BOT_IDS')
+    if fixture:
+        item = json.load(open(fixture))[page_id]
+        comments, live = item['comments'], item['live']
+    else:
+        comments, live = list_comments(page_id), entry_dict(api(f'pages/{page_id}'))
+    decisions, undone = decode_decision_log(comments, bots)
+    d = next((x for x in decisions if x['decisionId'] == decision_id and x.get('entryId', page_id).replace('-', '') == page_id.replace('-', '')), None)
+    if not d: sys.exit(f'no trusted decision {decision_id} on {page_id}')
+    ledger = read_ledger(page_id)
+    if decision_id in undone or (ledger['decisions'].get(decision_id) or {}).get('undone'):
+        sys.exit(f'decision {decision_id} is already undone')
+    off = [f for f, v in d['after'].items() if not same_value(live.get(f), v)]
+    if off and not force: sys.exit(f'live {off} differ from what the decision wrote; the page changed since. Use --force to override.')
+    plan = {f: d['before'].get(f) for f in d['after']}
+    print(f'revert {decision_id} on {page_id}: restore {json.dumps(plan, ensure_ascii=False)}' + (' (Notes line stays)' if d.get('notesAppend') else ''))
+    if dry_run: print('(dry run, nothing written)'); return
+    if not fixture:
+        api(f'pages/{page_id}', {'properties': {f: encode(f, v) for f, v in plan.items()}})
+    known = ledger['decisions'].get(decision_id)
+    rec = _prov_rec(page_id)
+    for f, prior in (known or {}).get('prior', {}).items():
+        if prior is None: rec['fields'].pop(f, None)
+        else: rec['fields'][f] = prior
+    rec['answers'] = [a for a in rec.get('answers', []) if a.get('decision_id') != decision_id]
+    ledger['decisions'][decision_id] = {**(known or {'prior': {}, 'fields': []}), 'undone': True, 'reverted_by': 'keeper'}
+    _prov_save(page_id, rec); write_ledger(page_id, ledger)
+    roster_mirror(page_id, {f: v for f, v in plan.items() if f != 'Open Questions'})
+    print('reverted')
+
 def cmd_set_notes(page_id, text):
     """Relocate Jonathan's OWN words from the page body into the Notes property.
 
@@ -813,6 +1059,13 @@ if __name__ == '__main__':
             sys.exit("CONTRACT: set-notes only relocates Jonathan's own body words. Pass --relocated-from-body to confirm.")
         cmd_set_notes(a[1], a[2])
     elif cmd == 'stamp-verified': cmd_stamp_verified()
+    elif cmd == 'ingest-decisions':
+        def opt(fl, default=None):
+            return a[a.index(fl) + 1] if fl in a else default
+        cmd_ingest_decisions(opt('--page'), int(opt('--since', 48)), '--dry-run' in a, opt('--fixture'))
+    elif cmd == 'revert-decision':
+        fx = a[a.index('--fixture') + 1] if '--fixture' in a else None
+        cmd_revert_decision(a[1], a[2], '--dry-run' in a, '--force' in a, fx)
     elif cmd == 'status': cmd_status(a[1], a[2])
     elif cmd == 'upload': cmd_upload(a[1], a[2])
     elif cmd == 'body-reset': cmd_body_reset(a[1])

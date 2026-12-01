@@ -1,0 +1,59 @@
+name: Ingest Review decisions
+
+# The web Review (owner-only writeback) logs each decision as a Notion page comment. This job turns those
+# into set_by jonathan provenance in git (keeper.py ingest-decisions), hourly, because Vercel cannot commit.
+# keeper also ingests per page at the start of set/status/ask/get, so this is the catch-all.
+# Skips cleanly when NOTION_API_KEY or BLACKBOOK_WRITEBACK_BOT_IDS is not set (the writeback is off by default).
+# NOTION_API_KEY here must be the Keeper integration, with "Read comments" enabled. The web write key
+# (NOTION_WRITE_API_KEY) never goes to GitHub.
+on:
+  schedule:
+    - cron: "47 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ingest-decisions
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check secrets
+        id: gate
+        env:
+          NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
+          BOT_IDS: ${{ secrets.BLACKBOOK_WRITEBACK_BOT_IDS || vars.BLACKBOOK_WRITEBACK_BOT_IDS }}
+        run: |
+          if [ -z "$NOTION_API_KEY" ] || [ -z "$BOT_IDS" ]; then
+            echo "NOTION_API_KEY or BLACKBOOK_WRITEBACK_BOT_IDS is not set; skipping decision ingest." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - name: Ingest decisions
+        if: steps.gate.outputs.run == 'true'
+        env:
+          NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
+          NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}
+          BLACKBOOK_WRITEBACK_BOT_IDS: ${{ secrets.BLACKBOOK_WRITEBACK_BOT_IDS || vars.BLACKBOOK_WRITEBACK_BOT_IDS }}
+        run: |
+          python3 scripts/keeper.py ingest-decisions --since 3 | tee -a "$GITHUB_STEP_SUMMARY"
+          git config user.name "keeper-ingest"
+          git config user.email "actions@github.com"
+          git add state/provenance state/decisions state/roster
+          if git diff --cached --quiet; then
+            echo "No new decisions."
+          else
+            git commit -m "Ingest Review decisions $(date -u +%Y-%m-%dT%H:%M)"
+            for attempt in 1 2 3; do
+              git pull --rebase origin main && git push origin HEAD:main && break
+              sleep $((attempt * 5))
+            done
+          fi

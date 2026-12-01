@@ -4,11 +4,15 @@ on:
   pull_request:
     paths:
       - "web/**"
+      - "scripts/**"
+      - "blackbook/writeback-contract.json"
       - ".github/workflows/web.yml"
   push:
     branches: [main]
     paths:
       - "web/**"
+      - "scripts/**"
+      - "blackbook/writeback-contract.json"
       - ".github/workflows/web.yml"
 
 permissions:
@@ -33,3 +37,11 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm run smoke
+
+  keeper-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Keeper's contract guard held to blackbook/writeback-contract.json, and ingest-decisions on recorded
+      # comment fixtures. No Notion access.
+      - run: python3 -m unittest discover -s scripts/tests -v
