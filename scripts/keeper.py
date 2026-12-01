@@ -25,8 +25,6 @@ Usage:
   keeper.py stamp-verified          stamp Status Last Verified on newly Verified entries
   keeper.py ingest-decisions [--page ID] [--since HOURS] [--dry-run] [--fixture FILE]
       turn the web Review decision log (Notion page comments) into set_by jonathan provenance
-  keeper.py revert-decision PAGE_ID DECISION_ID [--dry-run] [--force] [--fixture FILE]
-      roll one web Review decision back from its logged before-snapshot
   keeper.py upload PAGE_ID FILE...  upload images: Images property + page-body blocks
   keeper.py log TEXT                append timestamped line to state/browser-log.md
 """
@@ -741,6 +739,8 @@ def ingest_page(page_id, comments, live, bots, dry_run=False):
     - Idempotent per decision id via the ledger (state/decisions/<page>.json), which also keeps the
       provenance each decision REPLACED so an undo restores it exactly.
     - Order matters: an undo seen with its decision in the same run means the decision is never applied.
+    - Rollback is the web app's Undo only (owner-only). Keeper has NO revert command on purpose: it
+      would write judgment fields unguarded, and keeper.py is a standing unattended allow for agents.
     - Only comments by trusted bot ids count (decode_decision_log). Undo never touches Notes: the
       web app's Notes append is append-only and the signed line stays."""
     decisions, undone = decode_decision_log(comments, bots)
@@ -851,47 +851,6 @@ def cmd_ingest_decisions(page=None, since_hours=48, dry_run=False, fixture=None)
             total += len(ingest_page(r['id'], list_comments(r['id']), entry_dict(r), bots, dry_run))
             time.sleep(0.35)
     print(f'ingest-decisions: {total} actions{" (dry run, nothing written)" if dry_run else ""}')
-
-def cmd_revert_decision(page_id, decision_id, dry_run=False, force=False, fixture=None):
-    """Roll ONE web Review decision back from its logged before-snapshot, without the web app.
-
-    The server-independent rollback: the decision log (page comment) holds exactly what the decision
-    replaced. Refuses when the live page no longer equals what the decision wrote (someone changed it
-    since) unless --force. Restores provenance from the ledger (run ingest-decisions first if the
-    decision was never ingested). Does NOT remove a Notes line: Notes is append-only and his words stay.
-    This is the one keeper path allowed to write judgment fields back (to the values they had), because
-    it only ever restores a snapshot Jonathan's own button press replaced. It writes no log comment
-    (keeper is not the trusted author); the ledger records the revert so ingest never re-applies it."""
-    bots = trusted_bot_ids()
-    if not bots: sys.exit('revert-decision needs BLACKBOOK_WRITEBACK_BOT_IDS')
-    if fixture:
-        item = json.load(open(fixture))[page_id]
-        comments, live = item['comments'], item['live']
-    else:
-        comments, live = list_comments(page_id), entry_dict(api(f'pages/{page_id}'))
-    decisions, undone = decode_decision_log(comments, bots)
-    d = next((x for x in decisions if x['decisionId'] == decision_id and x.get('entryId', page_id).replace('-', '') == page_id.replace('-', '')), None)
-    if not d: sys.exit(f'no trusted decision {decision_id} on {page_id}')
-    ledger = read_ledger(page_id)
-    if decision_id in undone or (ledger['decisions'].get(decision_id) or {}).get('undone'):
-        sys.exit(f'decision {decision_id} is already undone')
-    off = [f for f, v in d['after'].items() if not same_value(live.get(f), v)]
-    if off and not force: sys.exit(f'live {off} differ from what the decision wrote; the page changed since. Use --force to override.')
-    plan = {f: d['before'].get(f) for f in d['after']}
-    print(f'revert {decision_id} on {page_id}: restore {json.dumps(plan, ensure_ascii=False)}' + (' (Notes line stays)' if d.get('notesAppend') else ''))
-    if dry_run: print('(dry run, nothing written)'); return
-    if not fixture:
-        api(f'pages/{page_id}', {'properties': {f: encode(f, v) for f, v in plan.items()}})
-    known = ledger['decisions'].get(decision_id)
-    rec = _prov_rec(page_id)
-    for f, prior in (known or {}).get('prior', {}).items():
-        if prior is None: rec['fields'].pop(f, None)
-        else: rec['fields'][f] = prior
-    rec['answers'] = [a for a in rec.get('answers', []) if a.get('decision_id') != decision_id]
-    ledger['decisions'][decision_id] = {**(known or {'prior': {}, 'fields': []}), 'undone': True, 'reverted_by': 'keeper'}
-    _prov_save(page_id, rec); write_ledger(page_id, ledger)
-    roster_mirror(page_id, {f: v for f, v in plan.items() if f != 'Open Questions'})
-    print('reverted')
 
 def cmd_set_notes(page_id, text):
     """Relocate Jonathan's OWN words from the page body into the Notes property.
@@ -1063,9 +1022,6 @@ if __name__ == '__main__':
         def opt(fl, default=None):
             return a[a.index(fl) + 1] if fl in a else default
         cmd_ingest_decisions(opt('--page'), int(opt('--since', 48)), '--dry-run' in a, opt('--fixture'))
-    elif cmd == 'revert-decision':
-        fx = a[a.index('--fixture') + 1] if '--fixture' in a else None
-        cmd_revert_decision(a[1], a[2], '--dry-run' in a, '--force' in a, fx)
     elif cmd == 'status': cmd_status(a[1], a[2])
     elif cmd == 'upload': cmd_upload(a[1], a[2])
     elif cmd == 'body-reset': cmd_body_reset(a[1])

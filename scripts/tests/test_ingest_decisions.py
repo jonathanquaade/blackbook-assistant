@@ -1,4 +1,4 @@
-"""keeper.py ingest-decisions and revert-decision on recorded comment fixtures, against a temp repo.
+"""keeper.py ingest-decisions on recorded comment fixtures, against a temp repo.
 No Notion access: comments and live values are passed in. Run: python3 -m unittest discover -s scripts/tests -v"""
 import json, os, subprocess, sys, tempfile, unittest
 from unittest import mock
@@ -153,23 +153,6 @@ class Cli(Base):
         r = self.run_cli('ingest-decisions', '--fixture', self.fixture([]), bots='')
         self.assertNotEqual(r.returncode, 0)
         self.assertIn('BLACKBOOK_WRITEBACK_BOT_IDS', r.stderr)
-
-    def test_revert_decision_restores_provenance_and_refuses_when_the_page_changed(self):
-        self.seed({'Rating': {'value': None, 'set_by': 'agent', 'source_url': None, 'verified_at': 'x'}})
-        self.ingest([comment(decision())])
-        fx = self.fixture([comment(decision())])
-        changed = self.fixture([comment(decision())], dict(LIVE, Rating='4'))
-        self.assertNotEqual(self.run_cli('revert-decision', PAGE, D1, '--fixture', changed).returncode, 0)
-        dry = self.run_cli('revert-decision', PAGE, D1, '--dry-run', '--fixture', fx)
-        self.assertEqual(dry.returncode, 0, dry.stderr)
-        self.assertEqual(self.prov()['fields']['Rating']['set_by'], 'jonathan')
-        with mock.patch('sys.stdout'), mock.patch.object(keeper, 'trusted_bot_ids', return_value={BOT}):
-            keeper.cmd_revert_decision(PAGE, D1, fixture=fx)
-        self.assertEqual(self.prov()['fields']['Rating']['set_by'], 'agent')
-        self.assertTrue(keeper.read_ledger(PAGE)['decisions'][D1]['undone'])
-        again = self.run_cli('revert-decision', PAGE, D1, '--fixture', fx)
-        self.assertNotEqual(again.returncode, 0)
-        self.assertIn('already undone', again.stderr)
 
     def test_get_shows_none_and_answers(self):
         rec = decision(after={'Entry Status': 'Verified'}, before={}, none=['LinkedIn'], answers=[{'questionIndex': 0, 'question': 'q?', 'answer': 'a'}])

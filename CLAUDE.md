@@ -340,8 +340,7 @@ Inventory:
 - keeper.py — all Notion I/O: work lists, get/set (contract guards,
   --from-jonathan; `--unsure`/`--confidence` flag borderline fields, `unsure` lists them), set-notes (relocate his body words), ask, status,
   stamp-verified (date newly-Verified entries), ingest-decisions (turn the web
-  Review decision log into set_by jonathan provenance), revert-decision (roll one
-  web decision back from its logged before-snapshot), upload (captioned Work
+  Review decision log into set_by jonathan provenance), upload (captioned Work
   sections + embed/bookmark non-image work), body-reset, browser log. EVERY Notion
   write goes through it; never raw API in sessions. **One sanctioned exception:** the
   owner-only Review writeback in `web/` (`web/src/lib/live/notion-write.ts`), which
