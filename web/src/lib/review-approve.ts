@@ -1,6 +1,6 @@
-import { entryValue, mergeEdits, type EditField, type EditValues } from "./live/review-schema";
+import { entryValue, mergeEdits, normalizeUrl, type EditField, type EditValue, type EditValues } from "./live/review-schema";
 import type { ReviewEntry } from "./live/review";
-import { answerQuestion, confirmField, decide, saveEdits, setKnow, type QueueState } from "./review-queue";
+import { answerQuestion, confirmField, decide, decisionLocked, saveEdits, setKnow, type QueueState } from "./review-queue";
 
 /**
  * The approval gate (shadow mode, browser only). Approving must capture what a scraper cannot find:
@@ -98,20 +98,31 @@ export const canOfferNone = (value: string | string[] | null | undefined) => isE
 
 export interface NoneState {
   values: EditValues;
-  /** Question indexes answered "None". */
-  none: number[];
+  /** "question:field" keys answered None: a question that names two links has a None for each, never one for both. */
+  none: string[];
 }
-/** Pressing None answers the question "None" and keeps the field empty (any pending value is dropped). */
+export const noneKey = (index: number, field: string) => `${index}:${field}`;
+/** The fields of one question marked None, in the order the question names them. */
+export const noneFields = (none: string[], index: number, fields: string[]) => fields.filter((name) => none.includes(noneKey(index, name)));
+/** Pressing None marks that one link absent and keeps the field empty (any pending value is dropped). */
 export function pressNone(state: NoneState, index: number, field: string): NoneState {
   const { [field]: _dropped, ...values } = state.values;
   void _dropped;
-  return { values, none: state.none.includes(index) ? state.none : [...state.none, index] };
+  const key = noneKey(index, field);
+  return { values, none: state.none.includes(key) ? state.none : [...state.none, key] };
 }
-/** Typing into the URL input after None un-marks it: the question now has a real answer. */
+/** Typing into the URL input after None un-marks it: that link now has a real answer. */
 export const typeAfterNone = (state: NoneState, index: number, field: string, value: string): NoneState => ({
   values: { ...state.values, [field]: value },
-  none: state.none.filter((item) => item !== index),
+  none: state.none.filter((item) => item !== noneKey(index, field)),
 });
+
+/** A draft counts as a value only when it would be saved: a link must parse (the payload drops one that does not). */
+export function fieldHasValue(field: { kind: EditField["kind"] }, value: EditValue | undefined): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value !== "string") return false;
+  return field.kind === "url" ? normalizeUrl(value) !== null : value.trim() !== "";
+}
 
 /** "Unvetted" is the empty state, never a choice offered in the prompt: only real answers are selectable. */
 export const gateOptions = (field: { name: string; options: string[] }) => (field.name === "Work With?" ? field.options.filter((option) => option !== "Unvetted") : field.options);
@@ -193,15 +204,16 @@ export function questionFields(question: string, schema: EditField[]): EditField
 /** Everything Jonathan did inside "Before you approve", applied to the local store in one step. */
 export interface PromptResult {
   payload: EditValues;
-  answers: { index: number; question: string; answer: string; fieldSet?: { field: string; value: string } }[];
-  confirmations: { field: string; reason: string | null; value: string; looksRight: boolean }[];
+  answers: { index: number; question: string; answer: string; fieldSet?: { field: string; value: string }; none?: string[] }[];
+  confirmations: { field: string; reason: string | null; value: string; looksRight: boolean; seen?: EditValue }[];
   know: string;
 }
 export function approvePrompt(state: QueueState, entryId: string, result: PromptResult): QueueState {
+  if (decisionLocked(state, entryId)) return state;
   const snapshot = { edits: state.edits[entryId], answers: state.answers[entryId], confirmed: state.confirmed[entryId], know: state.know[entryId] };
   let next = saveEdits(state, entryId, result.payload);
-  for (const item of result.answers) next = answerQuestion(next, entryId, item.index, item.question, item.answer, item.fieldSet);
-  for (const item of result.confirmations) next = confirmField(next, entryId, item.field, item.reason, item.value, item.looksRight);
+  for (const item of result.answers) next = answerQuestion(next, entryId, item.index, item.question, item.answer, item.fieldSet, undefined, item.none);
+  for (const item of result.confirmations) next = confirmField(next, entryId, item.field, item.reason, item.value, item.looksRight, undefined, item.seen);
   if (result.know.trim()) next = setKnow(next, entryId, result.know);
   const decided = decide(next, entryId, "approve", "");
   return { ...decided, decisions: { ...decided.decisions, [entryId]: { ...decided.decisions[entryId], snapshot } } };

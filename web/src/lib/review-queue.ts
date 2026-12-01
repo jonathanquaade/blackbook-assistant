@@ -1,4 +1,4 @@
-import type { EditValues } from "./live/review-schema";
+import type { EditValue, EditValues } from "./live/review-schema";
 
 /**
  * Review decisions, held in the browser. In shadow mode (the default) nothing here is sent anywhere. When the
@@ -21,6 +21,8 @@ export interface Decision {
   syncNote?: string;
   /** The Open Questions text he was looking at, so the server can tell if it changed since. */
   seen?: string;
+  /** The value each edited field had on the card the edits were made from; the server refuses the edit if Notion moved on. */
+  base?: EditValues;
   action: Action;
   note: string;
   at: string;
@@ -42,6 +44,10 @@ export interface Answer {
   question: string;
   answer: string;
   fieldSet?: { field: string; value: string };
+  /** Link fields of the question he marked None (never the question's other links). */
+  none?: string[];
+  /** For a confirmation: the typed value he was looking at when he confirmed it. */
+  seen?: EditValue;
   at: string;
 }
 export const KNOW_QUESTION = "How do you know them?";
@@ -66,7 +72,18 @@ export const WOULD_SET: Record<Action, string> = { approve: "Verified", "request
 
 export const newDecisionId = () => crypto.randomUUID();
 
+/**
+ * A decision Notion holds or may hold (sending, saved, or failed after its log may have landed) is replaced only
+ * by an explicit Undo: deciding again would drop the id Undo needs. A conflict or shadow answer wrote nothing, and
+ * with writeback off there is no sync state at all, so those can be decided again.
+ */
+export const decisionLocked = (state: QueueState, id: string) => {
+  const sync = state.decisions[id]?.sync;
+  return sync === "pending" || sync === "saved" || sync === "failed";
+};
+
 export function decide(state: QueueState, id: string, action: Action, note: string, at = new Date().toISOString(), decisionId = newDecisionId()): QueueState {
+  if (decisionLocked(state, id)) return state;
   const edits = state.edits[id];
   return {
     ...state,
@@ -164,11 +181,12 @@ export function answerQuestion(
   answer: string,
   fieldSet?: { field: string; value: string },
   at = new Date().toISOString(),
+  none?: string[],
 ): QueueState {
   const mine = { ...(state.answers[entryId] ?? {}) };
   const clean = answer.trim();
   if (!clean) delete mine[String(questionIndex)];
-  else mine[String(questionIndex)] = { entryId, questionIndex, question, answer: clean, ...(fieldSet ? { fieldSet } : {}), at };
+  else mine[String(questionIndex)] = { entryId, questionIndex, question, answer: clean, ...(fieldSet ? { fieldSet } : {}), ...(none?.length ? { none } : {}), at };
   const next = { ...state, answers: { ...state.answers, [entryId]: mine } };
   return fieldSet && clean ? { ...next, edits: { ...next.edits, [entryId]: { ...(next.edits[entryId] ?? {}), [fieldSet.field]: fieldSet.value } } } : next;
 }
@@ -188,17 +206,17 @@ export const answerRecords = (state: QueueState, entryId: string): Answer[] => [
 ];
 
 /** Records that an unsure field was confirmed ("Looks right") or changed, with the agent's reason. */
-export function confirmField(state: QueueState, entryId: string, field: string, reason: string | null, value: string, looksRight: boolean, at = new Date().toISOString()): QueueState {
+export function confirmField(state: QueueState, entryId: string, field: string, reason: string | null, value: string, looksRight: boolean, at = new Date().toISOString(), seen?: EditValue): QueueState {
   const mine = { ...(state.confirmed[entryId] ?? {}) };
-  mine[field] = { entryId, questionIndex: null, question: `Check ${field}${reason ? `: ${reason}` : ""}`, answer: looksRight ? "Looks right" : value, fieldSet: { field, value }, at };
+  mine[field] = { entryId, questionIndex: null, question: `Check ${field}${reason ? `: ${reason}` : ""}`, answer: looksRight ? "Looks right" : value, fieldSet: { field, value }, seen: seen === undefined ? value : seen, at };
   return { ...state, confirmed: { ...state.confirmed, [entryId]: mine } };
 }
 
 /** Attaches what the server needs to a fresh decision: the questions he saw and whether it is to be sent. */
-export function markSent(state: QueueState, entryId: string, seen: string, send: boolean): QueueState {
+export function markSent(state: QueueState, entryId: string, seen: string, send: boolean, base: EditValues = {}): QueueState {
   const current = state.decisions[entryId];
   if (!current) return state;
-  return { ...state, decisions: { ...state.decisions, [entryId]: { ...current, seen, ...(send ? { sync: "pending" as const } : {}) } } };
+  return { ...state, decisions: { ...state.decisions, [entryId]: { ...current, seen, base, ...(send ? { sync: "pending" as const } : {}) } } };
 }
 
 /** Records the server's answer for a decision, only if it is still the decision that was sent. */
@@ -221,9 +239,10 @@ export interface DecisionPayload {
   action: Action;
   note: string;
   edits: EditValues;
+  base: EditValues;
   seenOpenQuestions: string;
-  answers: { questionIndex: number | null; question: string; answer: string; fieldSet?: { field: string; value: string } }[];
-  confirmations: { field: string }[];
+  answers: { questionIndex: number | null; question: string; answer: string; fieldSet?: { field: string; value: string }; none?: string[] }[];
+  confirmations: { field: string; value: EditValue }[];
   know: string;
 }
 /** What the browser sends for one decision. Rebuilt from the stored state, so a retry sends the same thing. Null when there is no decision. */
@@ -238,9 +257,10 @@ export function decisionPayload(state: QueueState, entryId: string): DecisionPay
     action: decision.action,
     note: decision.note,
     edits: decision.edits ?? {},
+    base: decision.base ?? {},
     seenOpenQuestions: decision.seen ?? "",
-    answers: useAnswers ? answers.map(({ questionIndex, question, answer, fieldSet }) => ({ questionIndex, question, answer, ...(fieldSet ? { fieldSet } : {}) })) : [],
-    confirmations: useAnswers ? Object.keys(state.confirmed[entryId] ?? {}).map((field) => ({ field })) : [],
+    answers: useAnswers ? answers.map(({ questionIndex, question, answer, fieldSet, none }) => ({ questionIndex, question, answer, ...(fieldSet ? { fieldSet } : {}), ...(none?.length ? { none } : {}) })) : [],
+    confirmations: useAnswers ? Object.entries(state.confirmed[entryId] ?? {}).map(([field, item]) => ({ field, value: item.seen ?? null })) : [],
     know: decision.action === "approve" ? (state.know[entryId]?.answer ?? "") : "",
   };
 }

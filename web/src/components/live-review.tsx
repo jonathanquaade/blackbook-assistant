@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
 import { editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
-import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
+import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, fieldHasValue, noneFields, noneKey, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
-import { advance, countsAsDecided, decide, decisionPayload, isKnowQuestion, markSent, markSync, parseQueue, problemIds, saveEdits, undo, undoDecision, WOULD_SET, type Action, type Decision, type QueueState, type SyncState } from "@/lib/review-queue";
+import { advance, countsAsDecided, decide, decisionLocked, decisionPayload, isKnowQuestion, markSent, markSync, parseQueue, problemIds, saveEdits, undo, undoDecision, WOULD_SET, type Action, type Decision, type QueueState, type SyncState } from "@/lib/review-queue";
 import { setLiveReviewCount } from "@/lib/review-count";
 import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
@@ -274,7 +274,18 @@ export function LiveReview() {
   function onDecide(action: Action, note: string, prompt?: PromptResult) {
     if (!entry) return;
     const id = entry.id;
-    update((current) => markSent(prompt ? approvePrompt(current, id, prompt) : decide(current, id, action, note), id, entry.openQuestions, saves()));
+    // A decision Notion holds is replaced only after an explicit Undo, or Undo would lose its id.
+    if (decisionLocked(peek(), id)) {
+      setSyncError("This entry already has a decision. Undo it first to decide again.");
+      return;
+    }
+    update((current) => {
+      if (decisionLocked(current, id)) return current;
+      const next = prompt ? approvePrompt(current, id, prompt) : decide(current, id, action, note);
+      // The value each edited field had on the card he edited from; the server refuses the edit if Notion moved on.
+      const base = Object.fromEntries(Object.keys(next.decisions[id]?.edits ?? {}).map((name) => [name, entryValue(entry, name)]));
+      return markSent(next, id, entry.openQuestions, saves(), base);
+    });
     if (saves() || mode.mode === "dry") void send(id);
     setIndex(advance(ids, index, { ...state.decisions, [entry.id]: { action, note, at: "" } }));
   }
@@ -343,6 +354,7 @@ export function LiveReview() {
             } else setProfile(indexResults.find((result) => result.id === person.id) ?? null);
           }}
           decided={decided ? decidedLabel(decided, inflight.includes(entry.id)) : null}
+          locked={decisionLocked(state, entry.id)}
           modeNote={
             mode.mode === "dry"
               ? "Dry run: decisions are planned against Notion, nothing is saved"
@@ -447,6 +459,7 @@ function LiveEntry({
   onRetrySchema,
   edits,
   decided,
+  locked,
   answers,
   confirmed,
   know,
@@ -467,6 +480,8 @@ function LiveEntry({
   onRetrySchema: () => void;
   edits?: EditValues;
   decided: string | null;
+  /** A decision Notion holds: deciding again waits for an explicit Undo. */
+  locked: boolean;
   answers: Record<string, Answer>;
   confirmed: Record<string, Answer>;
   know?: Answer;
@@ -490,7 +505,7 @@ function LiveEntry({
   const [qTouched, setQTouched] = useState<Record<number, string[]>>({});
   const [qYes, setQYes] = useState<string[]>([]);
   const [qNo, setQNo] = useState<string[]>([]);
-  const [qNone, setQNone] = useState<number[]>([]);
+  const [qNone, setQNone] = useState<string[]>([]);
   const [fEdit, setFEdit] = useState<string[]>([]);
   const [qNote, setQNote] = useState<number[]>([]);
   const [uDone, setUDone] = useState<string[]>([]);
@@ -512,6 +527,10 @@ function LiveEntry({
   }
   function choose(action: Action) {
     if (editing) return;
+    if (locked) {
+      setError("This entry already has a decision. Undo it first to decide again.");
+      return;
+    }
     setError("");
     if (action === "approve") {
       if (!canApprove(schemaStatus)) return;
@@ -733,13 +752,17 @@ function LiveEntry({
   const unsureMissing = (f: EditField) => isMissing(f.name, (gateValues[f.name] ?? entryValue(entry, f.name)) as string | string[] | null);
   const touchQuestion = (index: number, field: string) => setQTouched((touched) => ({ ...touched, [index]: [...new Set([...(touched[index] ?? []), field])] }));
   const markUnsure = (field: string) => setUDone((done) => (done.includes(field) ? done : [...done, field]));
+  // A link he typed counts only if it would be saved (https:// is added when missing); a draft that would be dropped never answers.
   const hasFieldValue = (name: string) => {
-    const value = gateValues[name];
-    return Array.isArray(value) ? value.length > 0 : Boolean(value);
+    const f = schema.find((candidate) => candidate.name === name);
+    return f ? fieldHasValue(f, gateValues[name]) : false;
   };
   const questionDone = (q: PromptQuestion) =>
-    qNone.includes(q.index) ||
-    questionAnswered(q, { text: qText[q.index], touched: qTouched[q.index], hasValue: (name) => hasFieldValue(name) || qNo.includes(`${q.index}:${name}`) });
+    questionAnswered(q, { text: qText[q.index], touched: qTouched[q.index], hasValue: (name) => hasFieldValue(name) || qNo.includes(`${q.index}:${name}`) || qNone.includes(noneKey(q.index, name)) });
+  const badLink = (f: EditField) => {
+    const draft = gateValues[f.name];
+    return f.kind === "url" && typeof draft === "string" && draft.trim() !== "" && !fieldHasValue(f, draft);
+  };
   const addKey = (list: string[], key: string) => (list.includes(key) ? list : [...list, key]);
   const unsureDone = (u: PromptUnsure) => uDone.includes(u.field.name);
   const missingNames = new Set((gate?.missing ?? []).map((f) => f.name));
@@ -756,18 +779,20 @@ function LiveEntry({
         const key = `${q.index}:${f.name}`;
         const label = q.fields.length > 1 ? `${f.name}: ` : "";
         if (qNo.includes(key)) return `${label}No`;
+        if (qNone.includes(key)) return `${label}None`;
         if (qYes.includes(key)) return `${label}Yes (${valueText(f)})`;
         return valueText(f) ? `${label}${valueText(f)}` : "";
       };
       const value = q.fields.map(part).filter(Boolean).join("; ");
       const only = q.fields.length === 1 ? q.fields[0] : null;
       const declined = only ? qNo.includes(`${q.index}:${only.name}`) : false;
-      const single = only && !declined && !qNone.includes(q.index) && only.kind !== "multi" && only.kind !== "url" && valueText(only) ? { field: only.name, value: valueText(only) } : undefined;
-      return { index: q.index, question: q.text, answer: qNone.includes(q.index) ? "None" : text || value || "Confirmed", ...(single ? { fieldSet: single } : {}) };
+      const noneOf = noneFields(qNone, q.index, q.fields.map((f) => f.name));
+      const single = only && !declined && !noneOf.length && only.kind !== "multi" && only.kind !== "url" && valueText(only) ? { field: only.name, value: valueText(only) } : undefined;
+      return { index: q.index, question: q.text, answer: noneOf.length === q.fields.length && !text ? "None" : text || value || "Confirmed", ...(single ? { fieldSet: single } : {}), ...(noneOf.length ? { none: noneOf } : {}) };
     });
     const confirmations: PromptResult["confirmations"] = gate.unsure
       .filter(unsureDone)
-      .map((u) => ({ field: u.field.name, reason: u.reason, value: valueText(u.field), looksRight: !(u.field.name in gateValues) }));
+      .map((u) => ({ field: u.field.name, reason: u.reason, value: valueText(u.field), looksRight: !(u.field.name in gateValues), seen: (gateValues[u.field.name] ?? entryValue(entry, u.field.name)) as string | string[] | null }));
     // One answer, two effects: it is appended to Notes (know) AND clears the open question. The question's
     // answer only points at Notes, so the decision log never holds his words.
     if (gate.knowQuestion && knowText.trim()) answersOut.push({ index: gate.knowQuestion.index, question: gate.knowQuestion.text, answer: "Added to Notes" });
@@ -1017,12 +1042,13 @@ function LiveEntry({
                           {f.kind === "url" ? (
                             <div className="gate-url-row">
                               {fieldBlock(q, f, q.text, () => { touchQuestion(q.index, f.name); setQNone((list) => typeAfterNone({ values: gateValues, none: list }, q.index, f.name, "x").none); }, `${q.index}:${f.name}`)}
-                              {(qNone.includes(q.index) || canOfferNone((gateValues[f.name] ?? entryValue(entry, f.name)) as string | null)) && (
+                              {(qNone.includes(noneKey(q.index, f.name)) || canOfferNone((gateValues[f.name] ?? entryValue(entry, f.name)) as string | null)) && (
                                 <button
                                   type="button"
-                                  className={qNone.includes(q.index) ? "none-pill on" : "none-pill"}
-                                  aria-pressed={qNone.includes(q.index)}
+                                  className={qNone.includes(noneKey(q.index, f.name)) ? "none-pill on" : "none-pill"}
+                                  aria-pressed={qNone.includes(noneKey(q.index, f.name))}
                                   onClick={() => {
+                                    touchQuestion(q.index, f.name);
                                     const next = pressNone({ values: gateValues, none: qNone }, q.index, f.name);
                                     setGateValues(next.values);
                                     setQNone(next.none);
@@ -1031,6 +1057,7 @@ function LiveEntry({
                                   None
                                 </button>
                               )}
+                              {badLink(f) && <span className="quiet" role="alert">Not a link yet, so it will not be saved. Try https://example.com</span>}
                             </div>
                           ) : (
                             fieldBlock(q, f, q.text, () => touchQuestion(q.index, f.name), `${q.index}:${f.name}`)

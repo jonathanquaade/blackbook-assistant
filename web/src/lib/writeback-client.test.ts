@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { NotionWriteError, writeNotion } from "./live/notion-write";
+import { approvePrompt } from "./review-approve";
 import { answerQuestion, decide, decisionPayload, emptyQueue, markSent, markSync, saveEdits, setKnow, unsyncedIds, undo, confirmField } from "./review-queue";
 
 const UUID = /^[0-9a-f-]{36}$/;
@@ -8,9 +9,9 @@ const UUID = /^[0-9a-f-]{36}$/;
 test("a decision mints its id once and the payload is rebuilt identically for a retry", () => {
   let state = saveEdits(emptyQueue, "e1", { Rating: "5" });
   state = answerQuestion(state, "e1", 0, "LinkedIn?", "None");
-  state = confirmField(state, "e1", "Capabilities", "mostly web", "Web design", true);
+  state = confirmField(state, "e1", "Capabilities", "mostly web", "Web design", true, undefined, ["Web design"]);
   state = setKnow(state, "e1", "Met at a talk.");
-  state = markSent(decide(state, "e1", "approve", ""), "e1", "1. LinkedIn?", true);
+  state = markSent(decide(state, "e1", "approve", ""), "e1", "1. LinkedIn?", true, { Rating: null });
   const id = state.decisions.e1.id!;
   assert.match(id, UUID);
   const a = decisionPayload(state, "e1")!;
@@ -19,7 +20,8 @@ test("a decision mints its id once and the payload is rebuilt identically for a 
   assert.equal(a.decisionId, id);
   assert.equal(a.seenOpenQuestions, "1. LinkedIn?");
   assert.deepEqual(a.edits, { Rating: "5" });
-  assert.deepEqual(a.confirmations, [{ field: "Capabilities" }]);
+  assert.deepEqual(a.confirmations, [{ field: "Capabilities", value: ["Web design"] }], "the value he saw travels with the confirmation");
+  assert.deepEqual(a.base, { Rating: null }, "and so does the value each edit was made from");
   assert.equal(a.know, "Met at a talk.");
   assert.equal(a.answers[0].answer, "None");
 });
@@ -38,8 +40,10 @@ test("shadow decisions are never marked as needing sync, and a stale answer cann
   const shadow = markSent(decide(emptyQueue, "e1", "approve", ""), "e1", "", false);
   assert.equal(shadow.decisions.e1.sync, undefined);
   assert.deepEqual(unsyncedIds(shadow), []);
-  const first = markSent(decide(emptyQueue, "e1", "approve", ""), "e1", "", true);
-  const oldId = first.decisions.e1.id!;
+  const sent = markSent(decide(emptyQueue, "e1", "approve", ""), "e1", "", true);
+  const oldId = sent.decisions.e1.id!;
+  // only a decision that wrote nothing (conflict) can be decided again; a pending one is locked (review 7)
+  const first = markSync(sent, "e1", oldId, "conflict", "changed");
   const second = markSent(decide(first, "e1", "reject", ""), "e1", "", true);
   assert.equal(markSync(second, "e1", oldId, "saved").decisions.e1.sync, "pending");
   assert.deepEqual(unsyncedIds(second), ["e1"]);
@@ -118,4 +122,31 @@ test("comments are listed across pages and the write key is required", async () 
     if (root === undefined) delete process.env.BLACKBOOK_REPO_ROOT;
     else process.env.BLACKBOOK_REPO_ROOT = root;
   }
+});
+
+const sentAs = (action: "approve" | "reject", sync: "pending" | "saved" | "failed" | "conflict") => {
+  let state = decide(emptyQueue, "e1", action, "");
+  state = markSent(state, "e1", "", true, {});
+  return markSync(state, "e1", state.decisions.e1.id!, sync);
+};
+
+test("review 7: a decision Notion holds (pending, saved or failed) cannot be replaced until it is undone", () => {
+  for (const sync of ["pending", "saved", "failed"] as const) {
+    const state = sentAs("approve", sync);
+    const id = state.decisions.e1.id;
+    for (const action of ["reject", "request-changes", "approve"] as const) {
+      const next = decide(state, "e1", action, "again");
+      assert.equal(next.decisions.e1.id, id, `${sync}: ${action} kept the original decision id`);
+      assert.equal(next.decisions.e1.action, "approve");
+    }
+    const prompted = approvePrompt(state, "e1", { payload: { Rating: "5" }, answers: [], confirmations: [], know: "" });
+    assert.equal(prompted.decisions.e1.id, id);
+    assert.deepEqual(prompted.edits, state.edits, "the refused approval changed nothing else");
+    // explicit Undo first, then a new decision is fine
+    const redone = decide(undo(state).state, "e1", "reject", "");
+    assert.equal(redone.decisions.e1.action, "reject");
+  }
+  // a conflict wrote nothing, so deciding again is allowed; shadow mode (no sync state) is local only
+  assert.equal(decide(sentAs("approve", "conflict"), "e1", "reject", "").decisions.e1.action, "reject");
+  assert.equal(decide(decide(emptyQueue, "e1", "approve", ""), "e1", "reject", "").decisions.e1.action, "reject");
 });
