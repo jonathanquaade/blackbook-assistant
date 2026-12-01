@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImageOff, RotateCcw, Undo2, X } from "lucide-react";
 import type { ReviewEntry, ReviewWorkItem } from "@/lib/live/review";
-import { editPayload, entryValue, mergeEdits, normalizeUrl, type EditField, type EditValues } from "@/lib/live/review-schema";
+import { editPayload, entryValue, linkHref, mergeEdits, type EditField, type EditValues } from "@/lib/live/review-schema";
 import { approveAttempt, approvePrompt, canApprove, blockerText, canOfferNone, confirmSeen, fieldHasValue, noneFields, noneKey, splitQuestions, gateComplete, isMissing, gateKeyAction, gateOptions, gateSelected, pressNone, typeAfterNone, questionAnswered, questionList, type PromptQuestion, type PromptResult, type PromptUnsure, type SchemaStatus } from "@/lib/review-approve";
 import { KNOW_QUESTION, type Answer } from "@/lib/review-queue";
 import { candidateNames, matchPeople, type Person } from "@/lib/review-answers";
@@ -821,9 +821,9 @@ function LiveEntry({
   const text = (value: string | null | undefined) => (value ? value : dash);
   // Display only: the stored string stays as it is; the link text and href are tidied here.
   const link = (value: string | null) =>
-    value && normalizeUrl(value) ? (
-      <a href={normalizeUrl(value) as string} target="_blank" rel="noopener noreferrer">
-        {hostOf(normalizeUrl(value) as string)} <ExternalLink size={11} />
+    linkHref(value) ? (
+      <a href={linkHref(value) as string} target="_blank" rel="noopener noreferrer">
+        {hostOf(linkHref(value) as string)} <ExternalLink size={11} />
       </a>
     ) : value ? (
       <span>{value}</span>

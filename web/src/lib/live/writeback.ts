@@ -209,7 +209,9 @@ export function planDecision(schema: WbSchema, page: NotionPage, input: Decision
   const before: Record<string, Val> = {};
   const after: Record<string, Val> = {};
   for (const [name, value] of Object.entries(changed)) {
-    before[name] = entryValue(original, name);
+    // The raw Notion value by schema type, never a projection: Undo writes this back verbatim.
+    const type = schema.properties[name]?.type;
+    before[name] = type ? readValue(page, name, type) : entryValue(original, name);
     after[name] = value;
   }
 

@@ -68,14 +68,8 @@ const url = (property?: NotionProperty) => {
     return null;
   }
 };
-/** The stored string, exactly. The writeback path (baselines, confirmations, before/after) must never see a re-spelled link. */
-const rawUrl = (property?: NotionProperty) => {
-  const value = property?.url;
-  if (typeof value !== "string" || !value.trim()) return null;
-  const text = value.trim();
-  // Any scheme other than http(s) (javascript:, data:, ...) is never carried.
-  return /^https?:\/\//i.test(text) || !/^[a-z][a-z0-9+.-]*:/i.test(text) ? value : null;
-};
+/** The stored string, exactly, whatever it is (never null when Notion has text). Whether it may become a link is decided at render time (linkHref). */
+const rawUrl = (property?: NotionProperty) => (typeof property?.url === "string" && property.url.trim() ? property.url : null);
 const host = (value: string | null) => {
   try {
     return value ? new URL(value).hostname.replace(/^www\./, "") : null;

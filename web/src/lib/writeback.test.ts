@@ -658,3 +658,38 @@ test("urlEquivalent: scheme and host ignore case, a bare origin may have a trail
   assert.equal(urlEquivalent(null, ""), true);
   assert.equal(urlEquivalent("https://a.com", null), false);
 });
+
+// ---- Devin review, fourth round: the data value is always the stored string ----
+
+test("review 4748187167: Undo after replacing a stored odd URL restores it exactly", async () => {
+  for (const stored of ["portfolio.example:8443", "weird scheme:thing", "javascript:alert(1)"]) {
+    const { fake, deps } = setup();
+    fake.edit(ID(1), "Website", { type: "url", url: stored });
+    const original = projectReviewEntry(fake.page(ID(1)), { verdict: null, manifest: [] }).entry;
+    assert.equal(original.website, stored, "the card carries it, never null");
+    const edits = { ...JUDGMENT, Website: "https://new.example" };
+    const out = await applyDecision(deps, input({ edits, base: { ...shown(Object.keys(JUDGMENT)), Website: original.website } }), "on");
+    assert.equal(out.body.state, "saved", stored);
+    assert.equal(logOf(fake).decisions.get(DECISION(1))!.before.Website, stored);
+    assert.equal((await applyUndo(deps, { decisionId: DECISION(1), entryId: ID(1) })).body.state, "saved");
+    assert.equal(fake.page(ID(1)).properties.Website.url, stored, `Undo restored ${stored}`);
+  }
+});
+
+test("review 4748187330: pasting the https form of a stored bare domain sends no edit", () => {
+  const fields = buildEditSchema(SCHEMA.properties);
+  const page = makePage(ID(1));
+  page.properties.Website = { type: "url", url: "brycecarson.com" } as never;
+  const original = projectReviewEntry(page, { verdict: null, manifest: [] }).entry;
+  assert.equal(original.website, "brycecarson.com", "baselines and logs keep the stored string");
+  for (const typed of ["https://brycecarson.com", "brycecarson.com", "https://BryceCarson.com/"]) assert.deepEqual(editPayload(fields, original, { Website: typed }), {}, typed);
+  assert.deepEqual(editPayload(fields, original, { Website: "https://brycecarson.com/work" }), { Website: "https://brycecarson.com/work" });
+});
+
+test("a javascript: URL stored in Notion is never rendered as an href", async () => {
+  const { linkHref } = await import("./live/review-schema");
+  for (const stored of ["javascript:alert(1)", "data:text/html,x", "vbscript:x", "weird scheme:thing", "file:///etc/passwd"]) assert.equal(linkHref(stored), null, stored);
+  assert.equal(linkHref("portfolio.example:8443"), "https://portfolio.example:8443");
+  assert.equal(linkHref("brycecarson.com"), "https://brycecarson.com");
+  assert.equal(linkHref("https://a.example/x"), "https://a.example/x");
+});

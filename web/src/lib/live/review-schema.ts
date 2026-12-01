@@ -126,6 +126,9 @@ export function normalizeUrl(value: string): string | null {
   return /^https:\/\/[^\s/]+\.[^\s/.]+(?::\d+)?([/?#]\S*)?$/.test(guess) && validUrl(guess) ? guess : null;
 }
 
+/** The href for a stored link, or null when it must not be a link (javascript:, data:, odd schemes). Display layer only. */
+export const linkHref = (value: string | null | undefined) => (value ? normalizeUrl(value) : null);
+
 /**
  * The local edit payload: only schema properties, only changed values, only options the schema lists.
  * Anything else is dropped, never passed through. Shadow mode: this is held client-side, never sent.
@@ -145,7 +148,9 @@ export function editPayload(schema: EditField[], original: ReviewEntry, edited: 
       const raw = typeof value === "string" ? value.trim() : "";
       const text = raw ? normalizeUrl(raw) : "";
       if (text === null) continue;
-      if (!urlEquivalent(text, typeof before === "string" ? before : null)) out[field.name] = text || null;
+      // Only to decide whether anything changed: compare the normalised typed value with the normalised stored one.
+      const stored = typeof before === "string" ? before : null;
+      if (!urlEquivalent(text, stored) && !urlEquivalent(text, stored && normalizeUrl(stored))) out[field.name] = text || null;
     } else {
       const text = typeof value === "string" ? value : null;
       if (text !== null && !field.options.includes(text)) continue;
