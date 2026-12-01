@@ -28,7 +28,7 @@ Usage:
   keeper.py upload PAGE_ID FILE...  upload images: Images property + page-body blocks
   keeper.py log TEXT                append timestamped line to state/browser-log.md
 """
-import json, mimetypes, os, sys, time, urllib.error, urllib.request, uuid
+import hashlib, json, mimetypes, os, sys, time, urllib.error, urllib.request, uuid
 from datetime import date, datetime, timedelta, timezone
 
 # KEEPER_REPO lets tests point provenance, ledgers and the roster at a temp directory.
@@ -160,6 +160,18 @@ def schema():
     if _schema is None: _schema = api(f'databases/{DB}')
     return _schema
 
+def chunk_text(text, size=1900):
+    """Split text into pieces of at most `size` UTF-16 units (what Notion counts against its 2000 limit)
+    without ever cutting a character in two; an emoji is 2 units and moves whole to the next piece."""
+    out, cur, n = [], [], 0
+    for ch in text:
+        w = 2 if ord(ch) > 0xFFFF else 1
+        if n + w > size:
+            out.append(''.join(cur)); cur, n = [], 0
+        cur.append(ch); n += w
+    if cur: out.append(''.join(cur))
+    return out
+
 def encode(field, value):
     t = schema()['properties'][field]['type']
     if value is None:
@@ -177,7 +189,7 @@ def encode(field, value):
     if t == 'rich_text':
         # Notion caps one rich_text item at 2000 characters; longer text must be several items
         # (the web Review writeback wrote a long Revisit note and hit this, 2026-12-01).
-        return {'rich_text': [{'text': {'content': value[i:i + 1900]}} for i in range(0, len(value), 1900)]}
+        return {'rich_text': [{'text': {'content': piece}} for piece in chunk_text(value)]}
     if t == 'title': return {'title': [{'text': {'content': value}}]}
     if t == 'date': return {'date': {'start': value}}
     if t == 'relation': return {'relation': [{'id': v} for v in value]}
@@ -733,6 +745,12 @@ def same_value(a, b):
     """Empty (None, '', []) equals empty; lists compare as sets; mirrors the web app's sameValue."""
     return _norm(a) == _norm(b)
 
+def notes_landed(n, live_notes):
+    """The web app appended its signed line to Notes: the Notes text it was planned against (hash and UTF-8
+    byte length, the log never stores the line) is still an exact prefix and something follows it."""
+    b, before = (live_notes or '').encode('utf-8'), n['before']
+    return len(b) > before['bytes'] and hashlib.sha256(b[:before['bytes']]).hexdigest()[:16] == before['hash']
+
 def ledger_path(page_id):
     return os.path.join(DECISIONS_DIR, f'{page_id}.json')
 
@@ -795,7 +813,7 @@ def ingest_page(page_id, comments, live, bots, dry_run=False):
         if known: continue
         at = d.get('at') or datetime.now().isoformat(timespec='seconds')
         applied = {f: v for f, v in (d.get('after') or {}).items() if same_value(live.get(f), v)}
-        notes_in = bool(d.get('notesAppend')) and d['notesAppend'] in (live.get('Notes') or '')
+        notes_in = bool(d.get('notesAppend')) and notes_landed(d['notesAppend'], live.get('Notes'))
         if not applied and not notes_in:
             actions.append(f'decision {did}: nothing from it is live yet, skipped')
             continue

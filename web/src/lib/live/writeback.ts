@@ -1,5 +1,5 @@
 import { questionFields, questionList, isMissing, REQUIRED } from "../review-approve";
-import { encodeRecord, knowHash, parseLog, type DecisionRecord, type LogComment, type LoggedAnswer, type UndoRecord, type Val } from "./decision-log";
+import { chunkText, encodeRecord, knowHash, notesBase, notesLanded, notesUnchanged, parseLog, sha16, type DecisionRecord, type LogComment, type LoggedAnswer, type UndoRecord, type Val } from "./decision-log";
 import { projectReviewEntry } from "./review";
 import { buildEditSchema, editPayload, entryValue, mergeEdits, type EditField, type EditValues } from "./review-schema";
 import type { NotionPage } from "./projection";
@@ -67,7 +67,7 @@ export interface DryPlan {
   confirmed: string[];
 }
 
-type Plan = { ok: true; record: DecisionRecord } | { ok: false; http: 400 | 409; error: string };
+type Plan = { ok: true; record: DecisionRecord; /** The signed Notes line. Never stored in the log; rebuilt from the retry's own input. */ notesLine: string | null } | { ok: false; http: 400 | 409; error: string };
 const bad = (error: string): Plan => ({ ok: false, http: 400, error });
 const conflict = (error: string): Plan => ({ ok: false, http: 409, error });
 
@@ -105,11 +105,7 @@ const norm = (value: Val | undefined) => {
 };
 export const sameValue = (a: Val | undefined, b: Val | undefined) => norm(a) === norm(b);
 
-const richItems = (content: string) => {
-  const items: { type: "text"; text: { content: string } }[] = [];
-  for (let i = 0; i < content.length; i += 1900) items.push({ type: "text", text: { content: content.slice(i, i + 1900) } });
-  return items;
-};
+const richItems = (content: string) => chunkText(content).map((piece) => ({ type: "text" as const, text: { content: piece } }));
 
 /** Notion's property payload for one value, shaped by the live schema type (the same shapes keeper.encode uses). */
 export function encodeValue(type: string, value: Val): Record<string, unknown> {
@@ -258,12 +254,16 @@ export function planDecision(schema: WbSchema, page: NotionPage, input: Decision
         .filter((item) => fields.some((field) => field.name === item.field))
         .map((item) => ({ field: item.field, value: entryValue(merged, item.field) as Val }));
 
-  let notesAppend: string | null = null;
+  let notesAppend: DecisionRecord["notesAppend"] = null;
+  let notesLine: string | null = null;
   let hash: string | null = null;
   const know = input.know.trim();
   if (know && !reject) {
     hash = knowHash(know);
-    if (!ctx.knowAlreadyWritten(hash)) notesAppend = `${NOTES_SIGNATURE(date)}${know}`;
+    if (!ctx.knowAlreadyWritten(hash)) {
+      notesLine = `${NOTES_SIGNATURE(date)}${know}`;
+      notesAppend = { date, hash: sha16(notesLine), before: notesBase(richPlain(page, "Notes")) };
+    }
   }
 
   for (const name of Object.keys(after)) if (!WRITABLE.includes(name)) return bad(`Not writable: ${name}`);
@@ -275,28 +275,34 @@ export function planDecision(schema: WbSchema, page: NotionPage, input: Decision
       v: 1, kind: "decision", decisionId: input.decisionId, entryId: input.entryId, action: input.action,
       at: ctx.now.toISOString(), date, before, after, notesAppend, knowHash: hash, answers: logged, none, confirmed,
     },
+    notesLine,
   };
 }
 
 /** The property payload for a record, shaped by the live schema. Notes is the append, and only when not already there. */
-export function propertiesFor(record: DecisionRecord, page: NotionPage, schema: WbSchema, values: "after" | "before" = "after") {
+export function propertiesFor(record: DecisionRecord, page: NotionPage, schema: WbSchema, values: "after" | "before" = "after", notesLine: string | null = null) {
   const out: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(record[values])) {
     const type = schema.properties[name]?.type;
     if (!type || !WRITABLE.includes(name) || name === "Notes") throw new Error(`Refusing to write ${name}`);
     out[name] = encodeValue(type, value);
   }
-  if (values === "after" && record.notesAppend) {
-    const notes = appendNotes(page, record.notesAppend);
+  if (values === "after" && record.notesAppend && notesLine) {
+    const notes = appendNotes(page, notesLine);
     if (notes) out["Notes"] = { rich_text: notes };
   }
   return out;
 }
 
-/** True when the live page already holds every value the record's decision writes. */
-export function matches(record: DecisionRecord, page: NotionPage, schema: WbSchema, values: "after" | "before" = "after") {
+/**
+ * True when the live page already holds every value the record's decision writes. For a Notes append the
+ * prior Notes text must still be an exact prefix and, when the line is known (a decision, not an undo), the
+ * exact signed line must follow it.
+ */
+export function matches(record: DecisionRecord, page: NotionPage, schema: WbSchema, values: "after" | "before" = "after", notesLine?: string | null) {
   for (const [name, value] of Object.entries(record[values])) if (!sameValue(readValue(page, name, schema.properties[name]?.type ?? ""), value)) return false;
-  return values === "before" || !record.notesAppend || richPlain(page, "Notes").includes(record.notesAppend);
+  if (values === "before" || !record.notesAppend || notesLine === undefined) return true;
+  return notesLine !== null && notesLanded(record.notesAppend, richPlain(page, "Notes"), notesLine);
 }
 
 const wroteNames = (record: DecisionRecord) => [...Object.keys(record.after), ...(record.notesAppend ? ["Notes"] : [])];
@@ -314,16 +320,31 @@ async function exclusive<T>(entryId: string, job: () => Promise<T>): Promise<T> 
   }
 }
 
+const pending = (decisionId: string, reason = "Notion could not be reached. Retry."): Outcome => ({ http: 200, body: { state: "pending", decisionId, reason } });
+
 const statusOf = (error: unknown) => (typeof (error as { status?: unknown })?.status === "number" ? (error as { status: number }).status : 0);
 const definitive = (error: unknown) => {
   const status = statusOf(error);
   return status >= 400 && status < 500 && status !== 409 && status !== 429;
 };
 
-async function writeAndVerify(deps: WbDeps, record: DecisionRecord, page: NotionPage, schema: WbSchema, values: "after" | "before"): Promise<Outcome> {
+async function writeAndVerify(deps: WbDeps, record: DecisionRecord, page: NotionPage, schema: WbSchema, values: "after" | "before", notesLine: string | null = null): Promise<Outcome> {
   let refused = false;
+  let target = page;
+  if (values === "after" && record.notesAppend) {
+    // Notes is append-only and his: re-read immediately before the PATCH. If it changed since the plan (or the
+    // line cannot be rebuilt), write nothing, because the append would be resent over text we have not seen.
+    try {
+      target = await deps.notion.getPage(record.entryId);
+    } catch {
+      return pending(record.decisionId);
+    }
+    const live = richPlain(target, "Notes");
+    if (!notesLine || sha16(notesLine) !== record.notesAppend.hash || !(notesUnchanged(record.notesAppend.before, live) || notesLanded(record.notesAppend, live, notesLine)))
+      return { http: 409, body: { state: "conflict", decisionId: record.decisionId, reason: "Notes changed in Notion since this decision was planned. Review the entry again." } };
+  }
   try {
-    await deps.notion.patchPage(record.entryId, propertiesFor(record, page, schema, values));
+    await deps.notion.patchPage(record.entryId, propertiesFor(record, target, schema, values, notesLine));
   } catch (error) {
     // Timeout, 5xx or 4xx: never retried blind. Read back to see whether it landed.
     refused = definitive(error);
@@ -335,11 +356,10 @@ async function writeAndVerify(deps: WbDeps, record: DecisionRecord, page: Notion
     return { http: 200, body: { state: "pending", decisionId: record.decisionId, reason: "Saved state could not be confirmed. Retry." } };
   }
   deps.invalidate?.(record.entryId);
-  if (matches(record, live, schema, values)) return { http: 200, body: { state: "saved", decisionId: record.decisionId, wrote: wroteNames(record) } };
+  // The read-back also proves the old Notes text is still an exact prefix of what is now there.
+  if (matches(record, live, schema, values, values === "after" ? notesLine : undefined)) return { http: 200, body: { state: "saved", decisionId: record.decisionId, wrote: wroteNames(record) } };
   return { http: 200, body: { state: refused ? "failed" : "pending", decisionId: record.decisionId, reason: "Notion did not take the change. Retry." } };
 }
-
-const pending = (decisionId: string, reason = "Notion could not be reached. Retry."): Outcome => ({ http: 200, body: { state: "pending", decisionId, reason } });
 
 /** Applies (mode on) or only plans (mode dry) the owner's decision. Never throws. */
 export async function applyDecision(deps: WbDeps, input: DecisionInput, mode: "on" | "dry"): Promise<Outcome> {
@@ -357,19 +377,22 @@ export async function applyDecision(deps: WbDeps, input: DecisionInput, mode: "o
       if (prior) {
         if (prior.entryId !== input.entryId || prior.action !== input.action) return { http: 409, body: { state: "conflict", decisionId: input.decisionId, reason: "That decision id belongs to a different decision." } };
         if (log.undone.has(prior.decisionId)) return { http: 409, body: { state: "conflict", decisionId: input.decisionId, reason: "This decision was undone." } };
-        if (matches(prior, page, schema)) {
+        // A retry rebuilds the signed line from its own input; the log holds only the line's hash.
+        const priorLine = prior.notesAppend && input.know.trim() ? `${NOTES_SIGNATURE(prior.date)}${input.know.trim()}` : null;
+        if (prior.notesAppend && (!priorLine || sha16(priorLine) !== prior.notesAppend.hash)) return { http: 409, body: { state: "conflict", decisionId: input.decisionId, reason: "The text of this decision changed. Review the entry again." } };
+        if (matches(prior, page, schema, "after", priorLine)) {
           deps.invalidate?.(input.entryId);
           return { http: 200, body: { state: "saved", decisionId: input.decisionId, wrote: wroteNames(prior) } };
         }
         if (readValue(page, "Entry Status", "select") !== STATUS_FROM) return { http: 409, body: { state: "conflict", decisionId: input.decisionId, reason: "This entry is no longer in Needs Review." } };
-        return await writeAndVerify(deps, prior, page, schema, "after");
+        return await writeAndVerify(deps, prior, page, schema, "after", priorLine);
       }
       const notesText = richPlain(page, "Notes");
       const plan = planDecision(schema, page, input, {
         now: deps.now(),
         knowAlreadyWritten: (hash) => {
-          const line = log.knowHashes.get(hash);
-          return Boolean(line && notesText.includes(line));
+          const earlier = log.knowHashes.get(hash);
+          return Boolean(earlier && notesLanded(earlier, notesText));
         },
       });
       if (!plan.ok) return plan.http === 400 ? { http: 400, body: { state: "invalid", error: plan.error } } : { http: 409, body: { state: "conflict", decisionId: input.decisionId, reason: plan.error } };
@@ -378,7 +401,7 @@ export async function applyDecision(deps: WbDeps, input: DecisionInput, mode: "o
       } catch {
         return pending(input.decisionId); // nothing written yet
       }
-      return await writeAndVerify(deps, plan.record, page, schema, "after");
+      return await writeAndVerify(deps, plan.record, page, schema, "after", plan.notesLine);
     } catch {
       return pending(input.decisionId);
     }

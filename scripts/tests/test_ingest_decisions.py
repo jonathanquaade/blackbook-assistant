@@ -110,12 +110,16 @@ class Ingest(Base):
         self.assertFalse(os.path.exists(keeper.prov_path(PAGE)))
 
     def test_none_answers_confirmations_free_text_and_notes(self):
-        notes = 'Jonathan 2026-12-01 (Blackbook): Met at Typo.'
+        import hashlib
+        prior = 'Mine.'
+        line = 'Jonathan 2026-12-01 (Blackbook): Met at Typo.'
+        notes = {'date': '2026-12-01', 'hash': hashlib.sha256(line.encode()).hexdigest()[:16],
+                 'before': {'hash': hashlib.sha256(prior.encode()).hexdigest()[:16], 'bytes': len(prior.encode())}}
         rec = decision(after={'Entry Status': 'Verified'}, before={'Entry Status': 'Needs Review'}, none=['LinkedIn'],
                        confirmed=[{'field': 'Capabilities', 'value': ['Web design']}], notesAppend=notes,
                        answers=[{'questionIndex': 0, 'question': 'Is she at Pentagram?', 'answer': 'Yes since March'}])
         self.seed({'Capabilities': {'value': ['Web design'], 'set_by': 'agent', 'source_url': 'u', 'verified_at': 'x', 'unsure': 'web or brand', 'confidence': 0.85}})
-        self.ingest([comment(rec)], dict(LIVE, **{'Entry Status': 'Verified', 'Notes': f'Mine.\n{notes}'}))
+        self.ingest([comment(rec)], dict(LIVE, **{'Entry Status': 'Verified', 'Notes': f'{prior}\n{line}'}))
         p = self.prov()
         self.assertTrue(p['fields']['LinkedIn']['confirmed_none'])
         self.assertIsNone(p['fields']['LinkedIn']['value'])
@@ -128,11 +132,37 @@ class Ingest(Base):
             with self.assertRaises(SystemExit):  # agents may not fill a link he said does not exist
                 keeper.guard(PAGE, {'LinkedIn': 'https://linkedin.com/in/x'})
 
+    def test_notes_provenance_needs_the_prefix_to_hold(self):
+        import hashlib
+        prior = 'Mine.'
+        n = {'date': '2026-12-01', 'hash': 'x', 'before': {'hash': hashlib.sha256(prior.encode()).hexdigest()[:16], 'bytes': 5}}
+        self.assertTrue(keeper.notes_landed(n, 'Mine.\nJonathan ...'))
+        self.assertFalse(keeper.notes_landed(n, 'Mine.'))
+        self.assertFalse(keeper.notes_landed(n, 'Edited.\nJonathan ...'))
+
     def test_dry_run_writes_nothing(self):
         actions = self.ingest([comment(decision())], dry=True)
         self.assertEqual(len(actions), 1)
         self.assertFalse(os.path.exists(keeper.prov_path(PAGE)))
         self.assertFalse(os.path.exists(keeper.ledger_path(PAGE)))
+
+
+class Chunking(unittest.TestCase):
+    def test_an_emoji_at_index_1899_is_never_split(self):
+        text = 'a' * 1899 + '\U0001F600' + 'b' * 50
+        pieces = keeper.chunk_text(text)
+        self.assertEqual(''.join(pieces), text)
+        for piece in pieces:
+            self.assertLessEqual(len(piece.encode('utf-16-le')) // 2, 1900)
+            piece.encode('utf-8')  # raises on a lone surrogate
+        self.assertTrue(any('\U0001F600' in p for p in pieces))
+        self.assertEqual(keeper.chunk_text(''), [])
+
+    def test_encode_uses_it_for_rich_text(self):
+        with mock.patch.object(keeper, 'schema', return_value={'properties': {'Open Questions': {'type': 'rich_text'}}}):
+            items = keeper.encode('Open Questions', 'a' * 1899 + '\U0001F600' + 'b' * 5)['rich_text']
+        self.assertEqual(len(items), 2)
+        self.assertEqual(''.join(i['text']['content'] for i in items), 'a' * 1899 + '\U0001F600' + 'b' * 5)
 
 
 class Cli(Base):

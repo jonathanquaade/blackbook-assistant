@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { toBundledEntry } from "./live/build-bundle";
-import { parseLog } from "./live/decision-log";
+import { chunkText, encodeRecord, parseLog } from "./live/decision-log";
 import { createEligibilityChecker } from "./live/eligibility";
 import { projectPage, readEligibility } from "./live/projection";
 import { applyDecision, applyUndo, londonDate, planDecision, type DecisionInput } from "./live/writeback";
@@ -372,4 +372,84 @@ test("eligibility: an undone or downgraded entry drops out of search results eve
   await applyUndo(fake.deps, { decisionId: DECISION(1), entryId: ID(1) });
   fake.edit(ID(2), "Rating", { type: "select", select: { name: "3" } });
   assert.equal(applyEligibility(indexed, await ids()).length, 0);
+});
+
+// ---- QA round: Notes race, log privacy, surrogate pairs ----
+
+const loneSurrogate = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
+test("Notes changed between the plan and the PATCH: 409 and nothing is written", async () => {
+  const { fake, deps } = setup({ notes: "Original." });
+  let reads = 0;
+  const real = deps.notion.getPage;
+  deps.notion.getPage = async (id) => {
+    reads++;
+    if (reads === 2) fake.edit(ID(1), "Notes", { type: "rich_text", rich_text: [{ type: "text", text: { content: "Edited meanwhile" }, plain_text: "Edited meanwhile" }] });
+    return real(id);
+  };
+  const out = await applyDecision(deps, input({ know: "Met her." }), "on");
+  assert.equal(out.http, 409);
+  assert.equal(fake.calls.filter((call) => call.verb === "patchPage").length, 0);
+  assert.equal(plainOf(fake, "Notes"), "Edited meanwhile");
+  assert.equal(status(fake), "Needs Review");
+});
+
+test("the read-back requires the prior Notes text to be an exact prefix of what is there now", async () => {
+  for (const rewrite of [(line: string) => `REWRITTEN ${line}`, () => "nothing at all", (line: string) => `Orig${line}`]) {
+    const { fake, deps } = setup({ notes: "Original." });
+    const patch = deps.notion.patchPage;
+    deps.notion.patchPage = async (id, properties) => {
+      await patch(id, properties);
+      const line = plainOf(fake, "Notes").split("\n").pop()!;
+      fake.edit(ID(1), "Notes", { type: "rich_text", rich_text: [{ type: "text", text: { content: rewrite(line) }, plain_text: rewrite(line) }] });
+      return {};
+    };
+    assert.equal((await applyDecision(deps, input({ know: "Met her." }), "on")).body.state, "pending");
+  }
+  const good = setup({ notes: "Original." });
+  assert.equal((await applyDecision(good.deps, input({ know: "Met her." }), "on")).body.state, "saved");
+});
+
+test("a retry whose text changed cannot append a different line than the one logged", async () => {
+  const { fake, deps } = setup({ notes: "" });
+  fake.fail({ verb: "patchPage", status: 503 });
+  assert.equal((await applyDecision(deps, input({ know: "Old colleague." }), "on")).body.state, "pending");
+  const out = await applyDecision(deps, input({ know: "Somebody else entirely." }), "on");
+  assert.equal(out.http, 409);
+  assert.equal(plainOf(fake, "Notes"), "");
+});
+
+test("the decision log never holds the signed Notes line or his know text, only hashes and the date", async () => {
+  const { fake, deps } = setup({ notes: "Private prior note." });
+  const know = "Secret relationship detail.";
+  await applyDecision(deps, input({ know }), "on");
+  const raw = fake.comments(ID(1)).map((c) => c.rich_text.map((item) => item.plain_text).join("")).join("");
+  for (const leak of [know, "Secret relationship", "Private prior note", "Jonathan 2026-12-01 (Blackbook)", "private@example.com", "Day Rate"]) assert.ok(!raw.includes(leak), `${leak} is in the log`);
+  const record = logOf(fake).decisions.get(DECISION(1))!;
+  assert.equal(record.notesAppend?.date, "2026-12-01");
+  assert.match(record.notesAppend!.hash, /^[0-9a-f]{16}$/);
+  assert.match(record.notesAppend!.before.hash, /^[0-9a-f]{16}$/);
+  assert.ok(!("Notes" in record.after) && !("Notes" in record.before));
+});
+
+test("chunking never splits a surrogate pair: an emoji at index 1899 stays whole", () => {
+  const text = "a".repeat(1899) + "😀" + "b".repeat(50);
+  const pieces = chunkText(text);
+  assert.ok(pieces.length >= 2 && pieces.every((piece) => piece.length <= 1900 && !loneSurrogate.test(piece)));
+  assert.equal(pieces.join(""), text);
+  assert.deepEqual(chunkText(""), []);
+});
+
+test("an emoji at the chunk edge survives the decision log and Open Questions round trips", async () => {
+  const note = "a".repeat(1899 - "Revisit (Jonathan, 2026-12-01): ".length) + "😀" + "b".repeat(10);
+  const { fake, deps } = setup({ openQuestions: "1. Q?" });
+  await applyDecision(deps, input({ action: "request-changes", note, seenOpenQuestions: "1. Q?", edits: {} }), "on");
+  const items = fake.page(ID(1)).properties["Open Questions"].rich_text as { plain_text: string }[];
+  assert.ok(items.every((item) => !loneSurrogate.test(item.plain_text)));
+  assert.ok(plainOf(fake, "Open Questions").includes(`${"a".repeat(10)}`) && plainOf(fake, "Open Questions").includes("😀"));
+  for (const comment of fake.comments(ID(1))) for (const item of comment.rich_text) assert.ok(!loneSurrogate.test(item.plain_text ?? ""));
+  const record = logOf(fake).decisions.get(DECISION(1))!;
+  assert.ok(String(record.after["Open Questions"]).includes("😀"));
+  const edge = encodeRecord({ v: 1, kind: "undo", decisionId: "x".repeat(1880) + "😀😀", entryId: "e", at: "t" });
+  assert.ok(edge.every((item) => !loneSurrogate.test(item.text.content) && item.text.content.length <= 1900));
 });
