@@ -83,9 +83,9 @@
       "set_by": "agent"
     },
     "Open Questions": {
-      "value": "1. Duplicate: this entry looks like a duplicate of page 39ef84ba-ae13-81e7-8118-e2533eb90761 (same Figma link, same \"employed at fuse as a product designer\", but missing his name). Keep this one and reject the other, or the reverse?\n2. Country, LinkedIn, Instagram, Email: not findable after several searches (Georgian name, very low web presence). Confirm okay to leave empty, or do you have a link for him?\n3. Work capture: his Figma has 5 real projects (Blacklane, Ask Abu Dhabi, Al Khafji, Lightspeed, case studies) but full-res export is blocked by a Figma API rate limit until ~2026-07-31; a re-scrape is queued and only a low-res overview is shown for now. OK to ship as-is with the full work landing after the reset?\n",
-      "source_url": "open-question plain-wording pass 2026-11-29",
-      "verified_at": "2026-11-29T23:16:28",
+      "value": "1. Duplicate of the other Otto Natsvilshvili entry (no name, same Figma). Which to keep?\n2. Location? Not findable after several searches.\n3. LinkedIn?\n4. Instagram?\n5. Email?\n6. Ship now with a low-res Figma overview? Full export waits on an API rate limit.",
+      "source_url": "open-question one-per-line pass 2026-12-01",
+      "verified_at": "2026-12-01T00:12:01",
       "set_by": "agent"
     },
     "Images": {
