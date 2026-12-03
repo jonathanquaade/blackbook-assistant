@@ -1,0 +1,82 @@
+{
+  "page_id": "420f84ba-ae13-81c1-8aed-c1e282a6ab4c",
+  "reviewer_version": "v1",
+  "reviewed_at": "2026-12-03T01:00:00",
+  "verdict": "pass",
+  "attempt": 2,
+  "to": "scraper",
+  "scraper_doubts": [
+    "Tagged Web design; VAAN's site has no per-project pages, so work is live client sites shot as screens (Node Playwright, 1440x900 @2x, cropped to ~2 screens). Only clients vaangroup.com credits as VAAN builds were included: Rhode, Jacob & Co, HexClad, KHY (built alongside Chandelier Creative), Ten Thousand, Lola Blankets. 13 work images across 6 clients.",
+    "Early Rhode site NOT captured: web.archive.org is blocked by the proxy (403). Rhode shots are the current live site, not the early version Jonathan mentioned.",
+    "Instagram context shot dropped: logged-out instagram.com redirects to a login page, not the profile, so no shot shipped. ig-queue entry kept; needs ig.py on Jonathan's machine.",
+    "Live sites are shot as they are today, so captions carry no year (VAAN's site states none); sites may have been redesigned since VAAN's build. Seasonal banners (holiday sale) visible. Ten Thousand shots include a small '15% off' widget.",
+    "Cult Gaia is credited on vaangroup.com but not captured (earlier popup/DNS failure, not retried). Scout note: agency work, not proven sole authorship; VAAN acquired by Verndale (Jan 2026)."
+  ],
+  "checks": [
+    {
+      "id": "A.project-diversity",
+      "result": "pass",
+      "evidence": "6 distinct client sites (Rhode, Lola Blankets, Jacob & Co, HexClad, KHY, Ten Thousand)"
+    },
+    {
+      "id": "A.depth",
+      "result": "pass",
+      "evidence": "homepage plus collection/product pages per client, mobile view for Rhode"
+    },
+    {
+      "id": "A.on-capability",
+      "result": "pass",
+      "evidence": "Web design: live client sites captured"
+    },
+    {
+      "id": "A.context-shots",
+      "result": "pass",
+      "evidence": "ctx-website.png is the real vaangroup.com homepage (viewed); IG shot absent and queued in state/ig-queue.json (sanctioned path)"
+    },
+    {
+      "id": "A.captions",
+      "result": "pass",
+      "evidence": "all 13 work images name client + page + source link"
+    },
+    {
+      "id": "A.body-structure",
+      "result": "pass",
+      "evidence": "live API: 16 blocks = h2 Work, 14 images, divider; no orphans"
+    },
+    {
+      "id": "A.absence-explained",
+      "result": "pass",
+      "evidence": "AI Notes now has a Capture gaps paragraph: Wayback blocked, IG queued pending approval, Cult Gaia and Ridge not captured"
+    },
+    {
+      "id": "B.type",
+      "result": "pass",
+      "evidence": "Studio, unsure flag in provenance (55 people, self-described agency, Verndale); AI Notes hedges"
+    },
+    {
+      "id": "B.links",
+      "result": "pass",
+      "evidence": "Website, Instagram, LinkedIn, Email set from the brand's own footer"
+    },
+    {
+      "id": "B.capabilities-size-status",
+      "result": "pass",
+      "evidence": "Capabilities and Size carry unsure flags; Work Status Studio; Autonomy optional for org"
+    },
+    {
+      "id": "C.clip-note",
+      "result": "pass",
+      "evidence": "Source holds note verbatim; Rhode fact recorded; zero-states not contradicted. Only the capture gap is undocumented (see A.absence-explained)"
+    },
+    {
+      "id": "D.open-questions",
+      "result": "pass",
+      "evidence": "Open Questions empty; nothing needed"
+    },
+    {
+      "id": "D.em-dashes",
+      "result": "pass",
+      "evidence": "none in live properties or body captions"
+    }
+  ]
+}
