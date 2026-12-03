@@ -14,7 +14,7 @@ import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
 import { applyProposal, detectChoice, detectProposal, fieldView } from "@/lib/review-proposal";
 import { Modal } from "./modal";
-import { heldLocally, heldLocallyIds, loadMode, modeForDeciding, OFF_MODE, SHADOW_OFF_NOTE, sendsDecision, type WritebackMode } from "@/lib/review-mode";
+import { heldLocally, heldLocallyIds, loadMode, modeAfterRefresh, OFF_MODE, SHADOW_OFF_NOTE, retrySends, sendsDecision, type WritebackMode } from "@/lib/review-mode";
 
 const KEY = "blackbook.shadow-review.v2";
 const LABEL: Record<Action, string> = { approve: "Approved", "request-changes": "Changes requested", reject: "Rejected" };
@@ -147,11 +147,12 @@ export function LiveReview() {
   const refreshMode = useCallback(async (): Promise<WritebackMode> => {
     const seq = ++modeSeq.current;
     const fresh = await loadMode((input, init) => fetch(input, init));
-    if (fresh && seq === modeSeq.current) {
+    const superseded = seq !== modeSeq.current;
+    if (fresh && !superseded) {
       modeRef.current = fresh;
       setMode(fresh);
     }
-    return modeForDeciding(fresh);
+    return modeAfterRefresh(fresh, superseded);
   }, []);
   useEffect(() => {
     // The server decides whether decisions are shadow, planned (dry) or saved to Notion, and that can change while the
@@ -371,6 +372,12 @@ export function LiveReview() {
     update((current) => markSent(current, id, current.decisions[id]?.seen ?? "", true, current.decisions[id]?.base ?? {}));
     void send(id, live);
   }
+  /** Retry re-asks the server for the mode first; if it is off (or unreadable) the decision stays local and failed. */
+  async function retryNow(id: string) {
+    const live = await refreshMode();
+    if (!retrySends(live)) return;
+    void send(id, live);
+  }
   const nameOf = (id: string) => entries.find((item) => item.id === id)?.name ?? "An entry";
   const held = heldLocallyIds(state, mode);
   const lines = [...new Set([...(last ? [last] : []), ...problems, ...held])].filter((id) => state.decisions[id]);
@@ -451,7 +458,7 @@ export function LiveReview() {
                     inflight={inflight.includes(id)}
                     held={held.includes(id)}
                     onSaveNow={() => void saveNow(id)}
-                    onRetry={() => void send(id)}
+                    onRetry={() => void retryNow(id)}
                     onReview={() => reviewAgain(id)}
                   />
                 ))}

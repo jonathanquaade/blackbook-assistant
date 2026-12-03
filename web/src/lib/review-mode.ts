@@ -41,6 +41,12 @@ export async function loadMode(fetcher: Fetcher): Promise<WritebackMode | null> 
 /** The mode a decision acts on: only a mode the server just confirmed. A failed refresh counts as off (the decision stays local and offers Save now later). The last known mode is for display only. */
 export const modeForDeciding = (fresh: WritebackMode | null): WritebackMode => fresh ?? OFF_MODE;
 
+/** The mode a refresh acts on. A refresh a newer one has superseded answers off: its answer may be stale, so nothing is sent on it. */
+export const modeAfterRefresh = (fresh: WritebackMode | null, superseded: boolean): WritebackMode => (superseded ? OFF_MODE : modeForDeciding(fresh));
+
+/** Retry re-checks the mode like Save now: a failed decision is POSTed again only when the fresh mode sends decisions; otherwise it stays local and failed. */
+export const retrySends = (live: WritebackMode) => sendsDecision(live);
+
 /** A decision is sent to the server in dry (to show the plan) and on (to save). Off keeps it in the browser. */
 export const sendsDecision = (mode: WritebackMode) => mode.mode === "on" || mode.mode === "dry";
 
