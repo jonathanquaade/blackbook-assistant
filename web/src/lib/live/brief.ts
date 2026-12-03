@@ -74,7 +74,12 @@ const TRIGGERS = new Set(["in", "from", "near", "around", "across", "within", "t
 /** Regions the index cannot express (it only has countries): consumed from the search terms, never filtered or boosted. */
 const REGIONS = new Set(["europe", "eu", "european union"]);
 /** Words that negate the place right after them ("not in London", "anywhere but US", "other than Spain"). */
-const NEGATORS = new Set(["not", "except", "but", "outside", "excluding"]);
+const NEGATORS = new Set(["not", "except", "but", "outside", "excluding", "avoid", "avoiding", "nobody"]);
+/** Soft words: the place is a wish, not a requirement, so it only boosts ("preferably in X", "X, ideally", "open to remote"). */
+const SOFT_WORDS =
+  "preferably|ideally(?:\\s+based)?|ideal|prefer(?:red)?|would\\s+be\\s+(?:great|nice|ideal|good|a\\s+plus)|(?:a\\s+)?bonus|nice\\s+to\\s+have|if\\s+possible|a\\s+plus|open\\s+to\\s+(?:remote(?:ly)?|relocat\\w*|moving|travel\\w*)";
+const SOFT_BEFORE = new RegExp("\\b(?:" + SOFT_WORDS + ")\\b");
+const SOFT_AFTER = new RegExp("^[\\s,;(\\-]*(?:is\\s+|are\\s+)?(?:" + SOFT_WORDS + ")\\b");
 /** Words that may sit between a negator or a history verb and its place. */
 const BRIDGES = new Set(["in", "from", "near", "around", "within", "across", "at", "of", "the", "based", "located", "to", "than", "other", "any", "anywhere", "only"]);
 /** "has worked in X", "moved from X": where someone has been, not where they must be. */
@@ -207,12 +212,24 @@ export function findLocations(query: string, vocabulary: string[] = KNOWN_LOCATI
   /** Reads back from a place over bridge words: a negator ("not in"), or a history verb ("has worked in"). */
   const lookBack = (i: number) => {
     const words: string[] = [];
-    let mode: "neg" | "history" | null = null;
+    let mode: "neg" | "history" | "soft" | null = null;
     for (let k = i - 1, steps = 0; k >= 0 && steps < 4 && !tokens[k + 1].break; k--, steps++) {
       const word = tokens[k].low;
       if (NEGATORS.has(word)) {
         mode = "neg";
         words.push(word);
+        if (word === "but" && /^(?:anyone|everyone|anybody|everybody|anywhere)$/.test(tokens[k - 1]?.low ?? "")) words.push(tokens[k - 1].low);
+        break;
+      }
+      if (word === "one" && tokens[k - 1]?.low === "no") {
+        mode = "neg";
+        words.push("no", "one");
+        break;
+      }
+      // "remote or (in) X": the brief already leaves the place open.
+      if (word === "or" && WIDENERS.has(tokens[k - 1]?.low ?? "")) {
+        mode = "soft";
+        words.push("or", tokens[k - 1].low);
         break;
       }
       if (word === "than" && tokens[k - 1]?.low === "other") {
@@ -226,12 +243,19 @@ export function findLocations(query: string, vocabulary: string[] = KNOWN_LOCATI
       }
       if (!BRIDGES.has(word)) break;
     }
+    if (!mode) {
+      // "preferably in X", "ideally based in X", "bonus if in X": a soft word earlier in the same clause.
+      let s = i;
+      while (s > 0 && !tokens[s].break) s--;
+      const match = SOFT_BEFORE.exec(query.slice(tokens[s].start, tokens[i].start).toLowerCase());
+      if (match) return { mode: "soft" as const, words: match[0].split(/\s+/) };
+    }
     return { mode, words };
   };
 
   const found: (LocationMention & { group: number; endToken: number })[] = [];
   /** The last place of a list and how the list was introduced; a coordinated place right after shares it. */
-  let list = { end: -1, mode: "filter" as "filter" | "neg" | "history" | "boost", group: 0 };
+  let list = { end: -1, mode: "filter" as "filter" | "neg" | "history" | "soft" | "boost", group: 0 };
   let groups = 0;
   let moveTarget = -1;
   const joiners = new Set(["and", "or", "the", "only", "exclusively"]);
@@ -255,7 +279,7 @@ export function findLocations(query: string, vocabulary: string[] = KNOWN_LOCATI
     }
     const j = i + hit.length;
     const base = { place: hit.place, words: tokens.slice(i, j).map((token) => token.low), start: tokens[i].start, end: tokens[j - 1].end, endToken: j };
-    const mode = back.mode ?? (continued && (list.mode === "neg" || list.mode === "history") ? list.mode : null);
+    const mode = back.mode ?? (continued && (list.mode === "neg" || list.mode === "history" || list.mode === "soft") ? list.mode : null);
     if (hit.region || mode === "neg") {
       found.push({ ...base, kind: "none", consumed: true, strip: back.words, group: -1 });
       list = hit.region ? { end: -1, mode: "filter", group: 0 } : { end: j, mode: "neg", group: 0 };
@@ -270,6 +294,7 @@ export function findLocations(query: string, vocabulary: string[] = KNOWN_LOCATI
     if (kind === "filter" && mode !== null) {
       kind = "boost";
       open = true;
+      if (mode === "soft") strip.push(...back.words);
     }
     // "from X to Y" is a move, not a restriction.
     if (kind === "filter" && prev?.low === "from" && tokens[j]?.low === "to" && tokens[j + 1] && mentionAt(j + 1, false)) {
@@ -287,7 +312,7 @@ export function findLocations(query: string, vocabulary: string[] = KNOWN_LOCATI
     if (kind === "filter" && !continued) groups++;
     const group = kind === "filter" ? (continued && list.mode === "filter" ? list.group : groups) : -1;
     found.push({ ...base, kind, strip, group, ...(open ? { open } : {}) });
-    list = kind === "filter" ? { end: j, mode: "filter", group } : mode === "history" ? { end: j, mode: "history", group: 0 } : { end: -1, mode: "filter", group: 0 };
+    list = kind === "filter" ? { end: j, mode: "filter", group } : mode === "history" || mode === "soft" ? { end: j, mode, group: 0 } : { end: -1, mode: "filter", group: 0 };
     i = j;
   }
   // "Berlin or remote", "the UK or abroad": the brief leaves the place open, so it only boosts.
@@ -296,6 +321,16 @@ export function findLocations(query: string, vocabulary: string[] = KNOWN_LOCATI
   for (const last of lastOfGroup.values()) {
     let t = last.endToken;
     if (tokens[t]?.break && tokens[t + 1]?.low === "or") t++;
+    const soft = SOFT_AFTER.exec(query.slice(last.end, last.end + 60).toLowerCase());
+    if (soft) {
+      for (const mention of found)
+        if (mention.group === last.group) {
+          mention.kind = "boost";
+          mention.open = true;
+        }
+      last.strip = [...(last.strip ?? []), ...soft[0].split(/[^a-z]+/).filter(Boolean)];
+      continue;
+    }
     const widener = tokens[t]?.low === "or" ? tokens[t + 1]?.low : undefined;
     if (!widener || !WIDENERS.has(widener)) continue;
     for (const mention of found)
