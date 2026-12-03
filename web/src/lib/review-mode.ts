@@ -25,18 +25,21 @@ export const SHADOW_OFF_NOTE = "writeback is off";
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Pick<Response, "ok" | "status" | "json">>;
 
-/** Asks the server for the current mode, never from a cache. On any failure keeps what the page last knew. */
-export async function loadMode(fetcher: Fetcher, previous: WritebackMode): Promise<WritebackMode> {
+/** Asks the server for the current mode, never from a cache. Null when it could not be read. */
+export async function loadMode(fetcher: Fetcher): Promise<WritebackMode | null> {
   try {
     const response = await fetcher("/api/review/mode", { cache: "no-store" });
-    if (!response.ok) return previous;
+    if (!response.ok) return null;
     const data = (await response.json()) as Partial<WritebackMode> | null;
-    if (!data || (data.mode !== "off" && data.mode !== "dry" && data.mode !== "on")) return previous;
+    if (!data || (data.mode !== "off" && data.mode !== "dry" && data.mode !== "on")) return null;
     return data as WritebackMode;
   } catch {
-    return previous;
+    return null;
   }
 }
+
+/** The mode a decision acts on: only a mode the server just confirmed. A failed refresh counts as off (the decision stays local and offers Save now later). The last known mode is for display only. */
+export const modeForDeciding = (fresh: WritebackMode | null): WritebackMode => fresh ?? OFF_MODE;
 
 /** A decision is sent to the server in dry (to show the plan) and on (to save). Off keeps it in the browser. */
 export const sendsDecision = (mode: WritebackMode) => mode.mode === "on" || mode.mode === "dry";

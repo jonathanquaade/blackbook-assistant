@@ -1,30 +1,41 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decide, decisionPayload, emptyQueue, markSent, markSync, newDecisionId, type QueueState } from "./review-queue";
-import { heldLocally, heldLocallyIds, loadMode, OFF_MODE, SHADOW_OFF_NOTE, sendsDecision, type WritebackMode } from "./review-mode";
+import { heldLocally, heldLocallyIds, loadMode, modeForDeciding, OFF_MODE, SHADOW_OFF_NOTE, sendsDecision, type WritebackMode } from "./review-mode";
 
 const ON: WritebackMode = { mode: "on", pilotCount: 0, all: true };
 const reply = (body: unknown, ok = true) => async () => ({ ok, status: ok ? 200 : 500, json: async () => body });
 
-test("loadMode asks without a cache and falls back to what the page knew on failure", async () => {
+test("loadMode asks without a cache and returns null on any failure", async () => {
   let init: RequestInit | undefined;
   const fresh = await loadMode(async (_url, options) => {
     init = options;
     return { ok: true, status: 200, json: async () => ON };
-  }, OFF_MODE);
-  assert.equal(fresh.mode, "on");
+  });
+  assert.equal(fresh?.mode, "on");
   assert.equal(init?.cache, "no-store");
-  assert.equal((await loadMode(reply({}, false), ON)).mode, "on");
-  assert.equal((await loadMode(reply({ mode: "bogus" }), ON)).mode, "on");
-  assert.equal((await loadMode(async () => Promise.reject(new Error("offline")), ON)).mode, "on");
+  assert.equal(await loadMode(reply({}, false)), null);
+  assert.equal(await loadMode(reply({ mode: "bogus" })), null);
+  assert.equal(await loadMode(async () => Promise.reject(new Error("offline"))), null);
+});
+
+test("a failed refresh counts as off for deciding, even if the last known mode was on or dry", async () => {
+  const failed = await loadMode(async () => Promise.reject(new Error("offline")));
+  assert.equal(modeForDeciding(failed).mode, "off");
+  assert.equal(sendsDecision(modeForDeciding(failed)), false);
+  assert.equal(modeForDeciding(ON).mode, "on");
+  let state: QueueState = decide(emptyQueue, "p1", "approve", "");
+  state = markSent(state, "p1", "", modeForDeciding(failed).mode === "on");
+  assert.equal(state.decisions.p1.sync, undefined);
+  assert.equal(heldLocally(state, "p1", ON), true);
 });
 
 test("mode flips off to on between page load and the decision: the decision is sent", async () => {
   // Page loaded while the server said off.
-  let known = await loadMode(reply({ mode: "off", pilotCount: 0 }), OFF_MODE);
+  let known = modeForDeciding(await loadMode(reply({ mode: "off", pilotCount: 0 })));
   assert.equal(sendsDecision(known), false);
   // Writeback is switched on; the decision refreshes the mode first.
-  known = await loadMode(reply(ON), known);
+  known = modeForDeciding(await loadMode(reply(ON)));
   assert.equal(sendsDecision(known), true);
   let state: QueueState = decide(emptyQueue, "p1", "approve", "");
   state = markSent(state, "p1", "", known.mode === "on");

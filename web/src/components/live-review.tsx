@@ -14,7 +14,7 @@ import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
 import { applyProposal, detectChoice, detectProposal, fieldView } from "@/lib/review-proposal";
 import { Modal } from "./modal";
-import { heldLocally, heldLocallyIds, loadMode, OFF_MODE, SHADOW_OFF_NOTE, sendsDecision, type WritebackMode } from "@/lib/review-mode";
+import { heldLocally, heldLocallyIds, loadMode, modeForDeciding, OFF_MODE, SHADOW_OFF_NOTE, sendsDecision, type WritebackMode } from "@/lib/review-mode";
 
 const KEY = "blackbook.shadow-review.v2";
 const LABEL: Record<Action, string> = { approve: "Approved", "request-changes": "Changes requested", reject: "Rejected" };
@@ -143,16 +143,15 @@ export function LiveReview() {
   /** Entries with a decision request in flight right now. A "pending" decision not in here was interrupted. */
   const [inflight, setInflight] = useState<string[]>([]);
 
-  /** Asks the server for the mode now. A slower, older answer never overwrites a newer one. Fails to what the page last knew. */
+  /** Asks the server for the mode now. Returns the mode to act on: a failed refresh counts as off. The shown mode only moves on a confirmed answer, and a slower, older answer never overwrites a newer one. */
   const refreshMode = useCallback(async (): Promise<WritebackMode> => {
     const seq = ++modeSeq.current;
-    const fresh = await loadMode((input, init) => fetch(input, init), modeRef.current);
-    if (seq === modeSeq.current) {
+    const fresh = await loadMode((input, init) => fetch(input, init));
+    if (fresh && seq === modeSeq.current) {
       modeRef.current = fresh;
       setMode(fresh);
-      return fresh;
     }
-    return modeRef.current;
+    return modeForDeciding(fresh);
   }, []);
   useEffect(() => {
     // The server decides whether decisions are shadow, planned (dry) or saved to Notion, and that can change while the
@@ -256,6 +255,10 @@ export function LiveReview() {
 
   const entry = entries[index];
   const ids = useMemo(() => entries.map((item) => item.id), [entries]);
+  const navRef = useRef({ ids, index });
+  useEffect(() => {
+    navRef.current = { ids, index };
+  }, [ids, index]);
   // With writeback live, a decision that failed, conflicted or was refused was never saved and does not drop the badge.
   const undecided = total === null ? null : total - entries.filter((item) => countsAsDecided(state.decisions[item.id], mode.mode === "on")).length;
   useEffect(() => {
@@ -320,7 +323,9 @@ export function LiveReview() {
       return markSent(next, id, entry.openQuestions, saves(live), base);
     });
     if (sendsDecision(live)) void send(id, live);
-    setIndex(advance(ids, index, { ...state.decisions, [entry.id]: { action, note, at: "" } }));
+    // Navigation may have moved during the awaited refresh: advance from where the page is now.
+    const { ids: nowIds, index: nowIndex } = navRef.current;
+    setIndex(advance(nowIds, nowIndex, { ...peek().decisions, [id]: { action, note, at: "" } }));
   }
   async function onUndo() {
     const result = undo(state);
