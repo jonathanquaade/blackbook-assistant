@@ -1,5 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
-import { parseLiveBrief, type LiveBrief, reciprocalRankFusion, toTsQuery } from "./brief";
+import { locationVocabulary, parseLiveBrief, placeVariants, reciprocalRankFusion, samePlace, toTsQuery, type LiveBrief } from "./brief";
 import { roleLine, type IndexedImage, type IndexedProject } from "./projection";
 
 /** bge-small cosine similarity cut-offs, calibrated on the benchmark briefs (blackbook/stage1-eval.md). */
@@ -47,11 +47,20 @@ export interface EntryRow {
 const normalize = (value: string) =>
   value.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, " ").trim();
 
+/** Location values present in the local index, for parsing a brief against them. */
+export async function indexVocabulary(db: PGlite) {
+  const { rows } = await db.query<{ location: string }>("select distinct unnest(locations) as location from entries");
+  return locationVocabulary(rows.map((row) => ({ locations: [row.location] })));
+}
+
+/** A mentioned place that does not restrict still lifts entries there, about ten places in a list. */
+export const LOCATION_BOOST = 0.01;
+
 export async function searchIndex(
   db: PGlite,
-  options: { query: string; filters?: LiveFilters; muted?: string[]; ids?: string[]; queryVector?: number[] | null },
+  options: { query: string; brief?: LiveBrief; filters?: LiveFilters; muted?: string[]; ids?: string[]; queryVector?: number[] | null },
 ) {
-  const brief = parseLiveBrief(options.query, options.muted);
+  const brief = options.brief ?? parseLiveBrief(options.query, options.muted, await indexVocabulary(db));
   const filters = options.filters ?? {};
   // Eligibility is enforced again here, whatever the index holds.
   const { rows: entries } = await db.query<EntryRow>(
@@ -65,7 +74,7 @@ export async function searchIndex(
        and ($6::text is null or type = $6)
        and ($7::text[] is null or id = any($7::text[]) or page_ids && $7::text[])
      order by name`,
-    [brief.freelance, brief.types, brief.locations, filters.capability ?? null, filters.workStatus ?? null, filters.type ?? null, options.ids ?? null],
+    [brief.freelance, brief.types, brief.locations.flatMap(placeVariants), filters.capability ?? null, filters.workStatus ?? null, filters.type ?? null, options.ids ?? null],
   );
   const ids = entries.map((entry) => entry.id);
   const { rows: projectRows } = await db.query<{ entry_id: string; idx: number; caption: string | null; link: string | null; media?: string[]; images: IndexedImage[]; context_shot: boolean }>(
@@ -172,7 +181,8 @@ export function shapeResults({ brief, query, entries, projectsOf, keyword, keywo
       rating: entry.rating,
       projects: projects.map(({ caption, link, media, images, contextShot }) => ({ caption, link, media, images, contextShot })),
       tier,
-      score: hasQuery ? (isName ? 1 : 0) + (fused.get(entry.id) ?? 0) : (entry.rating ?? 0),
+      score: (hasQuery ? (isName ? 1 : 0) + (fused.get(entry.id) ?? 0) : (entry.rating ?? 0)) +
+        (entry.locations.some((location) => brief.boostLocations.some((place) => samePlace(place, location))) ? LOCATION_BOOST : 0),
       similarity,
       matchedTerms,
       missingTerms: brief.terms.filter((term) => !matchedTerms.includes(term)),

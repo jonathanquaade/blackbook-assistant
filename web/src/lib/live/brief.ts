@@ -1,97 +1,242 @@
 import { interpretBrief } from "../search";
 
-const LOCATION_ALIASES: Record<string, string[]> = {
-  "United Kingdom": ["uk", "gb", "united kingdom", "britain", "british", "england", "london", "scotland"],
-  "United States": ["us", "usa", "united states", "america", "american", "new york", "nyc", "los angeles", "la"],
-  France: ["france", "french", "paris"],
-  Germany: ["germany", "german", "berlin"],
-  Spain: ["spain", "spanish", "madrid", "barcelona"],
-  Portugal: ["portugal", "portuguese", "lisbon", "porto"],
-  Netherlands: ["netherlands", "dutch", "amsterdam", "holland"],
-  Austria: ["austria", "austrian", "vienna"],
-  Poland: ["poland", "polish", "warsaw"],
-  "South Korea": ["south korea", "korea", "korean", "seoul"],
-  Russia: ["russia", "russian", "moscow"],
-  Japan: ["japan", "tokyo", "osaka"],
-  "United Arab Emirates": ["united arab emirates", "uae", "dubai", "abu dhabi"],
+/**
+ * Location parsing. A location FILTERS only when the brief clearly restricts it ("in Paris",
+ * "based in the UK", "near Berlin", "Paris-based", and further places in the same list). Any other
+ * mention ("for a US client", "London-style", "working with a Tokyo brand") is a ranking BOOST.
+ * A place that is part of a proper name ("Paris Review", "Porto Rocha") is neither.
+ *
+ * Aliases come from the index's own Location values (UK, US, UAE and full country names) plus the
+ * small tables below. A bare location with nothing else to search for is treated as a filter.
+ * Filtering wrongly empties the list and boosting wrongly only reorders it, so every doubtful case
+ * resolves to boost.
+ */
+
+/** The cleaned Location options in Notion. The index's own values are added on top at request time. */
+export const KNOWN_LOCATIONS = [
+  "UK", "US", "UAE", "Argentina", "Armenia", "Australia", "Austria", "Belgium", "Bosnia and Herzegovina",
+  "Brazil", "Canada", "China", "Colombia", "Costa Rica", "Czech Republic", "Denmark", "Estonia", "Finland",
+  "France", "Germany", "Ghana", "Greece", "Hong Kong", "Hungary", "Iceland", "India", "Ireland", "Israel",
+  "Italy", "Japan", "Kenya", "Malaysia", "Mexico", "Netherlands", "New Zealand", "Nigeria", "Norway",
+  "Pakistan", "Poland", "Portugal", "Qatar", "Russia", "Singapore", "Slovakia", "Slovenia", "South Africa",
+  "South Korea", "Spain", "Sweden", "Switzerland", "Taiwan", "Uganda", "Ukraine", "Uruguay", "Vietnam",
+];
+
+/** Names that mean the same place, so "UK" in the index meets "United Kingdom" in a brief. */
+const SAME_PLACE = [
+  ["UK", "United Kingdom", "GB", "Great Britain", "Britain"],
+  ["US", "USA", "United States", "United States of America"],
+  ["UAE", "United Arab Emirates"],
+].map((group) => group.map((name) => ({ name, key: name.toLowerCase() })));
+const groupOf = (value: string) => SAME_PLACE.find((group) => group.some((item) => item.key === fold(value)));
+const fold = (value: string) => value.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, " ").trim();
+const placeKey = (value: string) => groupOf(value)?.[0].key ?? fold(value);
+export const samePlace = (a: string, b: string) => placeKey(a) === placeKey(b);
+/** Every spelling worth matching for a location value (used by the SQL filter). */
+export const placeVariants = (value: string) => [value, ...(groupOf(value)?.map((item) => item.name) ?? [])];
+
+/** Cities and nationalities to a country. Small on purpose; the countries come from the index. */
+const PLACE_ALIASES: Record<string, string> = {
+  london: "UK", manchester: "UK", edinburgh: "UK", glasgow: "UK", bristol: "UK", brighton: "UK", leeds: "UK",
+  liverpool: "UK", england: "UK", scotland: "UK", wales: "UK", "northern ireland": "UK", british: "UK",
+  scottish: "UK", welsh: "UK", britain: "UK", "great britain": "UK", gb: "UK", "united kingdom": "UK",
+  "new york": "US", nyc: "US", brooklyn: "US", "los angeles": "US", la: "US", "san francisco": "US",
+  chicago: "US", seattle: "US", austin: "US", usa: "US", america: "US", american: "US", "united states": "US",
+  paris: "France", lyon: "France", marseille: "France", french: "France",
+  berlin: "Germany", hamburg: "Germany", munich: "Germany", cologne: "Germany", german: "Germany",
+  madrid: "Spain", barcelona: "Spain", valencia: "Spain", spanish: "Spain",
+  lisbon: "Portugal", porto: "Portugal", portuguese: "Portugal",
+  amsterdam: "Netherlands", rotterdam: "Netherlands", dutch: "Netherlands", holland: "Netherlands",
+  vienna: "Austria", austrian: "Austria", warsaw: "Poland", polish: "Poland",
+  seoul: "South Korea", korea: "South Korea", korean: "South Korea",
+  moscow: "Russia", russian: "Russia", tokyo: "Japan", osaka: "Japan", kyoto: "Japan", japanese: "Japan",
+  dubai: "UAE", "abu dhabi": "UAE", "united arab emirates": "UAE",
+  zurich: "Switzerland", geneva: "Switzerland", basel: "Switzerland", swiss: "Switzerland",
+  stockholm: "Sweden", swedish: "Sweden", copenhagen: "Denmark", danish: "Denmark",
+  oslo: "Norway", norwegian: "Norway", helsinki: "Finland", finnish: "Finland",
+  milan: "Italy", rome: "Italy", italian: "Italy", prague: "Czech Republic", czech: "Czech Republic",
+  czechia: "Czech Republic", brussels: "Belgium", belgian: "Belgium", dublin: "Ireland", irish: "Ireland",
+  sydney: "Australia", melbourne: "Australia", australian: "Australia", toronto: "Canada", montreal: "Canada",
+  vancouver: "Canada", canadian: "Canada", auckland: "New Zealand", mumbai: "India", delhi: "India", indian: "India",
+  shanghai: "China", beijing: "China", chinese: "China", "mexico city": "Mexico", mexican: "Mexico",
+  "sao paulo": "Brazil", brazilian: "Brazil", "buenos aires": "Argentina", "cape town": "South Africa",
+  lagos: "Nigeria", nairobi: "Kenya", "tel aviv": "Israel", israeli: "Israel", greek: "Greece", athens: "Greece",
 };
 
-const SOURCE_COUNTRIES = [
-  "Argentina", "Armenia", "Australia", "Belgium", "Bosnia and Herzegovina", "Brazil",
-  "Canada", "China", "Colombia", "Costa Rica", "Czech Republic", "Denmark", "Estonia",
-  "Finland", "Ghana", "Greece", "Hong Kong", "Hungary", "Iceland", "India", "Ireland",
-  "Israel", "Italy", "Kenya", "Malaysia", "Mexico", "New Zealand", "Nigeria", "Norway",
-  "Pakistan", "Qatar", "Singapore", "Slovakia", "Slovenia", "South Africa", "Sweden",
-  "Switzerland", "Taiwan", "Uganda", "Ukraine", "Uruguay", "Vietnam",
-];
-const locationsByName = [
-  ...Object.entries(LOCATION_ALIASES),
-  ...SOURCE_COUNTRIES.map((name): [string, string[]] => [name, [name.toLowerCase()]]),
-];
-const locationNames = new Map(locationsByName.flatMap(([name, aliases]) => aliases.map((alias) => [alias, name] as const)));
-const locationPrefix = new RegExp("^\\s*(?:the\\s+)?(" +
-  [...locationNames.keys()].sort((a, b) => b.length - a.length).join("|") + ")(?=$|[-\\s,])");
-const locationSeparator = /^(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)/;
-const exclusiveModifier = /^\s+(?:only|exclusively)(?=$|[\s,])/;
-const explicitAlternative = /^(?:\s*,\s*|\s+)or\s+/;
-const marketPurpose = /^\s+for\s+(?:(?:a|an|the|some|our|their)\s+)?(?:(?:prior|previous|past|relevant|local|existing|better|more|normal|standard)\s+)*(?:client\s+(?:experience|references?)|clients|markets|(?:business|working)\s+hours|time\s*zones?(?:\s+(?:overlap|coverage|alignment|compatibility))?)(?=\s*(?:$|,)|\s+(?:with|from|during|preferred|required|if|when|unless)\b)/;
-const briefQualifier = /^\s+(?:with|without|who|that|for|working\s+(?:remotely|independently)|(?:working|speciali[sz]ing)\s+(?:[a-z]+ly\s+)*(?:in|on|at|for|with|from|across))(?=$|[\s,])/;
+/** Words after a place that leave it standing alone, so the place is a restriction when introduced as one. */
+const FUNCTION_WORDS = new Set(
+  ("and or but for with without who whom whose that which to on at by from in of as so if when while only " +
+    "exclusively please preferably ideally available working specializing specialising is are can should " +
+    "ideal needed required must also too then than who's i we").split(" "),
+);
+const TRIGGERS = new Set(["in", "from", "near", "around", "across", "within", "throughout"]);
+const TWO_LETTER_NEED_CASE = (alias: string) => alias.length <= 2;
+/** "for a ... client(s)/market/time zone/hours" after a place says why it is mentioned, not where to look. */
+const MARKET_PURPOSE = /^(?:(?:only|exclusively)\s+)?(?:(?:working|business)\s+hours|time\s*-?zones?)\b|^(?:(?:only|exclusively)\s+)?for\s+(?:(?:a|an|the|some|our|their)\s+)?(?:(?:prior|previous|past|relevant|local|existing|better|more|normal|standard)\s+)*(?:client\s+(?:experience|references?)|clients?|markets?|(?:business|working)\s+hours|time\s*-?zones?(?:\s+(?:overlap|coverage|alignment|compatibility))?)(?=\s*(?:$|[,.])|\s+(?:with|from|during|preferred|required|if|when|unless)\b)/;
 
-export function canonicalLocation(location: string) {
-  const value = location.trim().toLowerCase();
-  return locationNames.get(value) ?? location.trim();
+interface Token {
+  text: string;
+  low: string;
+  start: number;
+  end: number;
+  /** Joined to the previous word by a hyphen with no spaces. */
+  hyphen: boolean;
+  /** A comma, semicolon, dash or bracket sits between the previous word and this one. */
+  break: boolean;
+}
+
+function tokenize(query: string): Token[] {
+  const out: Token[] = [];
+  let previousEnd = -1;
+  for (const match of query.matchAll(/[\p{L}\p{N}]+(?:['\u2019][\p{L}\p{N}]+)?/gu)) {
+    const gap = previousEnd < 0 ? "" : query.slice(previousEnd, match.index);
+    out.push({
+      text: match[0],
+      low: fold(match[0]),
+      start: match.index,
+      end: match.index + match[0].length,
+      hyphen: /^[-\u2010\u2011]$/.test(gap),
+      break: /[,;()\u2013\u2014]|\s-\s|[.!?]/.test(gap),
+    });
+    previousEnd = match.index + match[0].length;
+  }
+  return out;
+}
+
+type Kind = "filter" | "boost" | "none";
+export type LocationMention = { place: string; kind: Kind; words: string[]; start: number; end: number };
+
+function aliasTable(vocabulary: string[]) {
+  const table = new Map<string, string>();
+  for (const value of vocabulary) table.set(fold(value), value);
+  const resolve = (name: string) => vocabulary.find((value) => samePlace(value, name)) ?? name;
+  for (const [alias, name] of Object.entries(PLACE_ALIASES)) table.set(alias, resolve(name));
+  for (const value of vocabulary) {
+    for (const item of groupOf(value) ?? []) table.set(item.key, value);
+  }
+  return table;
+}
+
+/** The location values present in the index, plus the known options. */
+export function locationVocabulary(entries: { locations: string[] }[] = []) {
+  return [...new Set([...KNOWN_LOCATIONS, ...entries.flatMap((entry) => entry.locations)])];
+}
+
+/** Finds every place in the brief and decides whether it filters, boosts or is just part of a name. */
+export function findLocations(query: string, vocabulary: string[] = KNOWN_LOCATIONS): LocationMention[] {
+  const table = aliasTable(vocabulary);
+  const tokens = tokenize(query);
+  const hasLower = /\p{Ll}/u.test(query);
+  const titleCase = tokens.length > 2 && tokens.every((token) => /^\p{Lu}/u.test(token.text) || fold(token.text).length <= 3);
+  const mentionAt = (i: number, triggered: boolean) => {
+    for (let length = Math.min(3, tokens.length - i); length >= 1; length--) {
+      const slice = tokens.slice(i, i + length);
+      if (slice.some((token, k) => k > 0 && (token.break || token.hyphen))) continue;
+      const alias = slice.map((token) => token.low).join(" ");
+      const place = table.get(alias);
+      if (!place) continue;
+      const shouted = slice[0].text === slice[0].text.toUpperCase();
+      if (TWO_LETTER_NEED_CASE(alias) && !shouted && !triggered) continue;
+      return { place, length, alias };
+    }
+    return null;
+  };
+  const prevWord = (i: number) => {
+    let k = i - 1;
+    if (k >= 0 && tokens[k].low === "the" && !tokens[i].break) k--;
+    return k >= 0 && !tokens[i].break ? tokens[k] : null;
+  };
+  /** Whether the place at tokens[i..j) can be a restriction: what follows is not a noun it modifies. */
+  const standsAlone = (i: number, j: number): Kind | "ok" => {
+    const next = tokens[j];
+    if (!next || next.break) return "ok";
+    if (next.hyphen) {
+      if (next.low === "based" || next.low === "located") return "filter";
+      return /^\p{Lu}/u.test(next.text) && !titleCase ? "none" : "boost";
+    }
+    if (next.low === "based" || next.low === "located") return "filter";
+    if (next.low === "style" || next.low === "inspired" || next.low === "esque") return "boost";
+    if (/^(?:only|exclusively)$/.test(next.low)) {
+      const after = tokens[j + 1];
+      if (!after || after.break) return "ok";
+      if (MARKET_PURPOSE.test(query.slice(next.start).toLowerCase())) return "boost";
+      if (FUNCTION_WORDS.has(after.low) || table.has(after.low)) return "ok";
+      return "boost";
+    }
+    if (MARKET_PURPOSE.test(query.slice(next.start).toLowerCase())) return "boost";
+    if (next.low === "for" && tokens[j + 1]?.hyphen) return "boost";
+    if (table.has(next.low) || FUNCTION_WORDS.has(next.low) || next.low === "the") return "ok";
+    if (/^\p{Lu}/u.test(next.text) && hasLower && !titleCase && /^\p{Lu}/u.test(tokens[i].text)) return "none";
+    return "boost";
+  };
+
+  const found: LocationMention[] = [];
+  /** Where the last restricting place ended; a coordinated place right after it shares its trigger. */
+  let listEnd = -1;
+  const joiners = new Set(["and", "or", "the", "only", "exclusively"]);
+  const continuesList = (i: number) => {
+    if (listEnd < 0 || i < listEnd) return false;
+    const between = tokens.slice(listEnd, i);
+    const closed = between.some((token) => token.low === "only" || token.low === "exclusively");
+    if (closed && !between.some((token) => token.low === "and" || token.low === "or")) return false;
+    const separated = tokens[listEnd]?.break || between.some((token) => token.low === "and" || token.low === "or") || tokens[i].break;
+    return separated && between.every((token) => joiners.has(token.low) || token.break) && i - listEnd <= 3;
+  };
+  for (let i = 0; i < tokens.length; ) {
+    const prev = prevWord(i);
+    const triggered = Boolean(prev && TRIGGERS.has(prev.low)) || continuesList(i);
+    const hit = mentionAt(i, triggered);
+    if (!hit) {
+      i++;
+      continue;
+    }
+    const j = i + hit.length;
+    const verdict = standsAlone(i, j);
+    const kind: Kind = verdict === "ok" ? (triggered ? "filter" : "boost") : verdict;
+    found.push({
+      place: hit.place,
+      kind,
+      words: tokens.slice(i, j).map((token) => token.low),
+      start: tokens[i].start,
+      end: tokens[j - 1].end,
+    });
+    listEnd = kind === "filter" ? j : -1;
+    i = j;
+  }
+  return found;
 }
 
 export interface LiveBrief {
   freelance: boolean;
   types: string[];
+  /** Restrictions: only entries in one of these places are returned. */
   locations: string[];
+  /** Mentioned places that only rank entries higher. */
+  boostLocations: string[];
   terms: string[];
 }
 
-export function parseLiveBrief(query: string, muted: string[] = []): LiveBrief {
+/** Parses once per request. `vocabulary` is the index's own location values (see locationVocabulary). */
+export function parseLiveBrief(query: string, muted: string[] = [], vocabulary: string[] = KNOWN_LOCATIONS): LiveBrief {
   const intent = interpretBrief(query);
-  const lower = query.toLowerCase().replace(/[\u2010\u2011]/g, "-")
-    .replace(/[^-\p{L}\p{N}\s,]/gu, " ")
-    .replace(/(?<![\p{L}\p{N}])-|-(?![\p{L}\p{N}])/gu, " ")
-    .replace(/\s+/g, " ");
-  const locationWords = new Set<string>();
-  const locations = new Set<string>();
-  const addLocation = (alias: string) => {
-    const name = canonicalLocation(alias);
-    if (!muted.includes("location:" + name)) locations.add(name);
-    alias.split(" ").forEach((word) => locationWords.add(word));
-  };
-  for (const phrase of lower.matchAll(/\b(?:in|from|near|around|across)\s+/g)) {
-    let rest = lower.slice(phrase.index + phrase[0].length);
-    let isContinuation = false;
-    for (let match; (match = locationPrefix.exec(rest));) {
-      rest = rest.slice(match[0].length);
-      const alias = match[1];
-      if (alias === "porto" && /^[-\s]+rocha\b/.test(rest)) break;
-      const modifier = exclusiveModifier.exec(rest);
-      const tail = modifier ? rest.slice(modifier[0].length) : rest;
-      const separator = (modifier ? explicitAlternative : locationSeparator).exec(tail);
-      const qualifier = briefQualifier.test(tail) && !marketPurpose.test(tail.replaceAll("-", " "));
-      if (isContinuation && alias.length <= 2 && tail.trim() && !separator &&
-        !qualifier && !(modifier && /^\s*,/.test(tail))) break;
-      addLocation(alias);
-      if (!separator) break;
-      isContinuation = true;
-      rest = tail.slice(separator[0].length);
-    }
-  }
-  const words = " " + lower.replace(/[-,\s]+/g, " ") + " ";
-  for (const alias of locationNames.keys()) {
-    if (alias.length > 2 && alias !== "porto" && words.includes(" " + alias + " ")) addLocation(alias);
+  const mentions = findLocations(query, vocabulary).filter((mention) => mention.kind !== "none");
+  const words = new Set(mentions.flatMap((mention) => mention.words.flatMap((word) => word.split(" "))));
+  // "based in X" and "X-based": the filler word goes with the place.
+  if (mentions.length) ["based", "located"].forEach((word) => words.add(word));
+  let filters = [...new Set(mentions.filter((mention) => mention.kind === "filter").map((mention) => mention.place))];
+  let boosts = [...new Set(mentions.filter((mention) => mention.kind === "boost").map((mention) => mention.place))].filter((place) => !filters.includes(place));
+  const terms = intent.terms.filter((term) => !words.has(term) && !muted.includes(term));
+  // A brief that is only a place ("Japan", "Freelance Tokyo") is asking for that place.
+  if (!terms.length && !filters.length) {
+    filters = boosts;
+    boosts = [];
   }
   return {
     freelance: intent.freelance && !muted.includes("freelance"),
     types: intent.types.filter((type) => !muted.includes(`type:${type}`)),
-    locations: [...locations],
-    terms: intent.terms.filter(
-      (term) => !locationWords.has(term) && !muted.includes(term),
-    ),
+    locations: filters.filter((place) => !muted.includes("location:" + place)),
+    boostLocations: boosts.filter((place) => !muted.includes("prefer:" + place)),
+    terms,
   };
 }
 

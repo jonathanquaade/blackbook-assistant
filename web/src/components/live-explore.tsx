@@ -74,6 +74,7 @@ export function LiveExplore({ builtAt, entries }: { builtAt: string; entries: nu
         ...(brief.freelance ? ["freelance"] : []),
         ...brief.types.map((type) => `type:${type}`),
         ...brief.locations.map((location) => `location:${location}`),
+        ...(brief.boostLocations ?? []).map((location) => `prefer:${location}`),
         ...brief.terms,
       ]
     : [];

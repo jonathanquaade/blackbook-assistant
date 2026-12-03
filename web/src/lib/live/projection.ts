@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { canonicalLocation } from "./brief";
 import { EMBEDDING_MODEL } from "./model";
 
 /** Only the Notion fields the index may hold. Notes, contacts, rates and relationship fields are never read. */
@@ -165,7 +164,7 @@ export function projectPage(
     type: select(p["Type"]) ?? "Person",
     capabilities: multi(p["Capabilities"]),
     workStatus: select(p["Work Status"]) ?? "Unknown",
-    locations: [...new Set(multi(p["Location"] ?? p["Country"]).map(canonicalLocation))],
+    locations: [...new Set(multi(p["Location"] ?? p["Country"]).map((location) => location.trim()))],
     employer,
     employerId,
     employerFallback,

@@ -193,34 +193,34 @@ test("brief parsing, tsquery and fusion", () => {
   assert.deepEqual(parseLiveBrief("Identity designers from Porto-Rocha-style studios").locations, []);
   assert.deepEqual(parseLiveBrief("Identity designers from Porto‑Rocha-style studios").locations, []);
   assert.deepEqual(parseLiveBrief("Identity designers from Porto-based studios").locations, ["Portugal"]);
-  assert.deepEqual(parseLiveBrief("Designers in the UK or US").locations, ["United Kingdom", "United States"]);
-  assert.deepEqual(parseLiveBrief("Packaging designers in the UK\u2014or the US").locations, ["United Kingdom", "United States"]);
-  assert.deepEqual(parseLiveBrief("Designers in Japan, the UK, and LA").locations, ["Japan", "United Kingdom", "United States"]);
-  assert.deepEqual(parseLiveBrief("Designers in Berlin, US").locations, ["Germany", "United States"]);
-  assert.deepEqual(parseLiveBrief("Designers in Berlin, the UK with packaging experience").locations, ["Germany", "United Kingdom"]);
-  assert.deepEqual(parseLiveBrief("Designers in Berlin, UK\u2014with packaging experience").locations, ["Germany", "United Kingdom"]);
-  assert.deepEqual(parseLiveBrief("Designers in Berlin, UK who do packaging").locations, ["Germany", "United Kingdom"]);
-  assert.deepEqual(parseLiveBrief("Designers in Berlin, UK working in packaging").locations, ["Germany", "United Kingdom"]);
+  assert.deepEqual(parseLiveBrief("Designers in the UK or US").locations, ["UK", "US"]);
+  assert.deepEqual(parseLiveBrief("Packaging designers in the UK\u2014or the US").locations, ["UK", "US"]);
+  assert.deepEqual(parseLiveBrief("Designers in Japan, the UK, and LA").locations, ["Japan", "UK", "US"]);
+  assert.deepEqual(parseLiveBrief("Designers in Berlin, US").locations, ["Germany", "US"]);
+  assert.deepEqual(parseLiveBrief("Designers in Berlin, the UK with packaging experience").locations, ["Germany", "UK"]);
+  assert.deepEqual(parseLiveBrief("Designers in Berlin, UK\u2014with packaging experience").locations, ["Germany", "UK"]);
+  assert.deepEqual(parseLiveBrief("Designers in Berlin, UK who do packaging").locations, ["Germany", "UK"]);
+  assert.deepEqual(parseLiveBrief("Designers in Berlin, UK working in packaging").locations, ["Germany", "UK"]);
   for (const qualifier of ["for a packaging project", "working remotely", "specializing primarily in packaging"]) {
-    assert.deepEqual(parseLiveBrief(`Designers in Berlin, UK ${qualifier}`).locations, ["Germany", "United Kingdom"], qualifier);
+    assert.deepEqual(parseLiveBrief(`Designers in Berlin, UK ${qualifier}`).locations, ["Germany", "UK"], qualifier);
   }
   const clientMarket = parseLiveBrief("Identity designers in Berlin, US client experience preferred");
   assert.deepEqual(clientMarket.locations, ["Germany"]);
   assert.ok(clientMarket.terms.includes("client"));
   for (const separator of [" and ", ", and ", "\u2014and "]) {
     const market = parseLiveBrief(`Packaging designers in the UK${separator}US clients are a plus`);
-    assert.deepEqual(market.locations, ["United Kingdom"], separator);
-    assert.ok(market.terms.includes("us"));
+    assert.deepEqual(market.locations, ["UK"], separator);
+    assert.ok(market.boostLocations.includes("US"));
   }
   assert.deepEqual(parseLiveBrief("Designers in Berlin, the US client prefers packaging experience").locations, ["Germany"]);
   for (const modifier of ["for-profit", "for‑profit"]) {
     assert.deepEqual(parseLiveBrief(`Brand designers in Berlin, US ${modifier} client experience preferred`).locations, ["Germany"], modifier);
   }
-  assert.deepEqual(parseLiveBrief("Designers in UK-based studios").locations, ["United Kingdom"]);
+  assert.deepEqual(parseLiveBrief("Designers in UK-based studios").locations, ["UK"]);
   const workingHours = parseLiveBrief("Packaging designers in Berlin, US working hours required");
   assert.deepEqual(workingHours.locations, ["Germany"]);
-  assert.ok(workingHours.terms.includes("us"));
-  assert.deepEqual(parseLiveBrief("Designers near Porto and GB", ["location:Portugal"]).locations, ["United Kingdom"]);
+  assert.ok(workingHours.boostLocations.includes("US"));
+  assert.deepEqual(parseLiveBrief("Designers near Porto and GB", ["location:Portugal"]).locations, ["UK"]);
   assert.deepEqual(parseLiveBrief("Show us packaging designers").locations, []);
   assert.equal(toTsQuery(["type", "a", "o'neil"]), "type:* | oneil:*");
   assert.equal(toTsQuery([]), null);
@@ -236,19 +236,19 @@ test("standalone modifiers preserve coordinated locations without admitting clie
     "for an app tracking working hours when offline",
   ]) {
     const brief = parseLiveBrief(`Packaging designers in the UK or US ${suffix}`);
-    assert.deepEqual(brief.locations, ["United Kingdom", "United States"], suffix);
-    assert.ok(!brief.terms.includes("us"));
+    assert.deepEqual(brief.locations, ["UK", "US"], suffix);
+    assert.ok(!brief.boostLocations.includes("US"));
   }
   const market = parseLiveBrief("Packaging designers in the UK, and US only recently became a client market");
-  assert.deepEqual(market.locations, ["United Kingdom"]);
-  assert.ok(market.terms.includes("us"));
+  assert.deepEqual(market.locations, ["UK"]);
+  assert.ok(market.boostLocations.includes("US"));
   const closedList = parseLiveBrief("Packaging designers in Berlin only, UK or US client experience preferred");
   assert.deepEqual(closedList.locations, ["Germany"]);
-  assert.ok(closedList.terms.includes("uk"));
-  assert.ok(closedList.terms.includes("us"));
+  assert.ok(closedList.boostLocations.includes("UK"));
+  assert.ok(closedList.boostLocations.includes("US"));
   const scopedMarket = parseLiveBrief("Packaging designers in Berlin, US only for client experience, not location");
   assert.deepEqual(scopedMarket.locations, ["Germany"]);
-  assert.ok(scopedMarket.terms.includes("us"));
+  assert.ok(scopedMarket.boostLocations.includes("US"));
   for (const preference of [
     "Berlin, US only for time-zone overlap",
     "Berlin, US only for timezone overlap",
@@ -260,16 +260,16 @@ test("standalone modifiers preserve coordinated locations without admitting clie
   ]) {
     const brief = parseLiveBrief(`Packaging designers in ${preference}`);
     assert.deepEqual(brief.locations, ["Germany"], preference);
-    assert.ok(brief.terms.includes("us"));
+    assert.ok(brief.boostLocations.includes("US"));
   }
   assert.deepEqual(
     parseLiveBrief("Packaging designers in the UK or US only, remote is fine").locations,
-    ["United Kingdom", "United States"],
+    ["UK", "US"],
   );
   for (const separator of [" or ", ", or "]) {
     assert.deepEqual(
       parseLiveBrief(`Packaging designers in the UK only${separator}US with packaging experience`).locations,
-      ["United Kingdom", "United States"],
+      ["UK", "US"],
     );
   }
 });

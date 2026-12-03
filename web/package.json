@@ -14,7 +14,8 @@
     "sync": "tsx scripts/sync-index.ts",
     "build:index": "BLACKBOOK_BUILD_INDEX=1 tsx scripts/build-index.ts",
     "smoke": "tsx scripts/smoke.ts",
-    "eval": "tsx scripts/eval-benchmark.ts"
+    "eval": "tsx scripts/eval-benchmark.ts",
+    "eval:location": "tsx scripts/eval-location.ts"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

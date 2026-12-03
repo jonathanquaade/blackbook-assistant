@@ -1,10 +1,10 @@
 import { readBundle, type BundledIndex } from "./bundle";
-import { parseLiveBrief } from "./brief";
+import { locationVocabulary, parseLiveBrief, type LiveBrief } from "./brief";
 import { embedQuery } from "./embed";
 import { currentEligibility, EligibilityUnavailableError, type EligibilitySnapshot } from "./eligibility";
 import { searchEntries, type BundledEntry } from "./memory-search";
 import { usesBundledIndex } from "./paths";
-import { searchIndex, type LiveFilters } from "./search";
+import { indexVocabulary, searchIndex, type LiveFilters } from "./search";
 
 export interface SearchRequest {
   query: string;
@@ -66,7 +66,7 @@ export async function runBundledSearch(request: SearchRequest, deps: BundledDeps
   if (!index) throw new IndexUnavailableError("No index was built for this deployment.");
   const eligibility = await deps.eligibility();
   const query = request.query.slice(0, 500);
-  const brief = parseLiveBrief(query, request.muted);
+  const brief = parseLiveBrief(query, request.muted, locationVocabulary(index.entries));
   let mode: "hybrid" | "keyword" = "keyword";
   let modeReason: string | null = request.mode === "keyword" ? "requested" : null;
   let queryVector: number[] | null = null;
@@ -81,7 +81,7 @@ export async function runBundledSearch(request: SearchRequest, deps: BundledDeps
       }
   } else if (request.mode !== "keyword" && index.hasVectors) mode = "hybrid";
   const eligible = applyEligibility(index.entries, eligibility);
-  const found = searchEntries(eligible, { query, filters: request.filters, muted: request.muted, ids: request.ids, queryVector });
+  const found = searchEntries(eligible, { query, brief, filters: request.filters, muted: request.muted, ids: request.ids, queryVector });
   return {
     mode,
     modeReason,
@@ -99,7 +99,8 @@ async function runLocalSearch(request: SearchRequest) {
   const query = request.query.slice(0, 500);
   let mode: "hybrid" | "keyword" = request.mode ?? "hybrid";
   let queryVector: number[] | null = null;
-  const brief = parseLiveBrief(query, request.muted);
+  const vocabulary = await withIndex(indexVocabulary);
+  const brief: LiveBrief = parseLiveBrief(query, request.muted, vocabulary ?? undefined);
   if (mode === "hybrid" && brief.terms.length) {
     try {
       queryVector = await embedQuery(brief.terms.join(" "));
@@ -108,7 +109,7 @@ async function runLocalSearch(request: SearchRequest) {
     }
   }
   const response = await withIndex((db) =>
-    searchIndex(db, { query, filters: request.filters, muted: request.muted, ids: request.ids, queryVector }),
+    searchIndex(db, { query, brief, filters: request.filters, muted: request.muted, ids: request.ids, queryVector }),
   );
   if (!response) throw new IndexUnavailableError("The first Notion sync hasn't completed yet.");
   return {

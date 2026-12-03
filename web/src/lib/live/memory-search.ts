@@ -1,4 +1,4 @@
-import { parseLiveBrief } from "./brief";
+import { locationVocabulary, parseLiveBrief, samePlace, type LiveBrief } from "./brief";
 import type { IndexedEntry } from "./projection";
 import { shapeResults, type EntryRow, type LiveFilters } from "./search";
 
@@ -35,9 +35,9 @@ export const cosine = (a: number[], b: number[]) => {
  */
 export function searchEntries(
   all: BundledEntry[],
-  options: { query: string; filters?: LiveFilters; muted?: string[]; ids?: string[]; queryVector?: number[] | null },
+  options: { query: string; brief?: LiveBrief; filters?: LiveFilters; muted?: string[]; ids?: string[]; queryVector?: number[] | null },
 ) {
-  const brief = parseLiveBrief(options.query, options.muted);
+  const brief = options.brief ?? parseLiveBrief(options.query, options.muted, locationVocabulary(all));
   const filters = options.filters ?? {};
   const ids = options.ids;
   const entries = all
@@ -46,7 +46,7 @@ export function searchEntries(
         entry.status === "Verified" && (entry.rating === 4 || entry.rating === 5) &&
         (!brief.freelance || entry.workStatus === "Freelance") &&
         (!brief.types.length || brief.types.includes(entry.type)) &&
-        (!brief.locations.length || entry.locations.some((location) => brief.locations.includes(location))) &&
+        (!brief.locations.length || entry.locations.some((location) => brief.locations.some((place) => samePlace(place, location)))) &&
         (!filters.capability || entry.capabilities.includes(filters.capability)) &&
         (!filters.workStatus || entry.workStatus === filters.workStatus) &&
         (!filters.type || entry.type === filters.type) &&
