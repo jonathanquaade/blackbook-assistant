@@ -50,6 +50,36 @@ const PHRASES: Row[] = [
   ["Identity designers from Porto-Rocha-style studios", "none", []],
   ["Work inspired by designers from Porto Rocha", "none", []],
   ["Designers who worked at New York Times Magazine", "none", []],
+  // Negation drops the place.
+  ["designer not in London", "none", []],
+  ["strategy not in US", "none", []],
+  ["illustrator except in Paris", "none", []],
+  ["designer outside London", "none", []],
+  ["based anywhere except London", "none", []],
+  ["designers not in London or Paris", "none", []],
+  ["designers in the UK but not in London", "filter", ["UK"]],
+  // Widening and history never filter.
+  ["designer in the UK or abroad", "boost", ["UK"]],
+  ["designer in London or remote", "boost", ["UK"]],
+  ["designer in Berlin or anywhere", "boost", ["Germany"]],
+  ["designer who has worked in New York", "boost", ["US"]],
+  ["designer who moved from London to Berlin", "boost", ["Germany", "UK"]],
+  ["design from Portugal to Brazil", "boost", ["Brazil", "Portugal"]],
+  ["remote type designer", "none", []],
+  // Lowercase us and la are words.
+  ["someone near us", "none", []],
+  ["from us to you", "none", []],
+  ["poster designer from la maison", "none", []],
+  ["designer in la creme de la creme", "none", []],
+  ["designers in LA", "filter", ["US"]],
+  ["designers in the US", "filter", ["US"]],
+  // Multi-word cities, abbreviations and regions.
+  ["designer in New York City", "filter", ["US"]],
+  ["studios in Austin Texas", "filter", ["US"]],
+  ["designers in NY", "filter", ["US"]],
+  ["studio in SF", "filter", ["US"]],
+  ["designers in Europe", "none", []],
+  ["designers in the EU", "none", []],
   // Ambiguous short words.
   ["Show us packaging designers", "none", []],
   ["Tell us who is good at type", "none", []],
@@ -95,6 +125,19 @@ test("location words leave the search terms, other words stay", () => {
   assert.ok(!brief.terms.includes("berlin") && !brief.terms.includes("based"));
   assert.ok(parse("Senior ex-COLLINS or Porto Rocha level identity designer").terms.includes("porto"));
   assert.ok(parse("Show us packaging designers").terms.includes("us"));
+});
+
+test("filler words from a location phrase do not become search terms", () => {
+  for (const [phrase, absent] of [
+    ["typographer from Lisbon", ["from", "lisbon"]],
+    ["designer for a US client", ["client", "us"]],
+    ["designer in Berlin or remote", ["remote", "or"]],
+    ["designer not in London", ["not", "london"]],
+    ["designer in Europe", ["europe"]],
+  ] as [string, string[]][]) {
+    const terms = parse(phrase).terms;
+    for (const word of absent) assert.ok(!terms.includes(word), `${phrase}: ${word} in ${JSON.stringify(terms)}`);
+  }
 });
 
 test("muting a place drops it from the filter or the boost", () => {

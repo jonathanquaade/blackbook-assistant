@@ -60,6 +60,7 @@ const PLACE_ALIASES: Record<string, string> = {
   vancouver: "Canada", canadian: "Canada", auckland: "New Zealand", mumbai: "India", delhi: "India", indian: "India",
   shanghai: "China", beijing: "China", chinese: "China", "mexico city": "Mexico", mexican: "Mexico",
   "sao paulo": "Brazil", brazilian: "Brazil", "buenos aires": "Argentina", "cape town": "South Africa",
+  ny: "US", sf: "US", "new york city": "US", texas: "US", "austin texas": "US", california: "US",
   lagos: "Nigeria", nairobi: "Kenya", "tel aviv": "Israel", israeli: "Israel", greek: "Greece", athens: "Greece",
 };
 
@@ -70,7 +71,19 @@ const FUNCTION_WORDS = new Set(
     "ideal needed required must also too then than who's i we").split(" "),
 );
 const TRIGGERS = new Set(["in", "from", "near", "around", "across", "within", "throughout"]);
-const TWO_LETTER_NEED_CASE = (alias: string) => alias.length <= 2;
+/** Regions the index cannot express (it only has countries): consumed from the search terms, never filtered or boosted. */
+const REGIONS = new Set(["europe", "eu", "european union"]);
+/** Words that negate the place right after them ("not in London", "anywhere but US", "other than Spain"). */
+const NEGATORS = new Set(["not", "except", "but", "outside", "excluding"]);
+/** Words that may sit between a negator or a history verb and its place. */
+const BRIDGES = new Set(["in", "from", "near", "around", "within", "across", "at", "of", "the", "based", "located", "to", "than", "other", "any", "anywhere", "only"]);
+/** "has worked in X", "moved from X": where someone has been, not where they must be. */
+const HISTORY = new Set(["worked", "lived", "studied", "moved", "relocated", "grew", "born", "raised", "trained", "emigrated"]);
+/** "X or remote": the brief does not restrict the place. */
+const WIDENERS = new Set(["remote", "remotely", "abroad", "anywhere", "elsewhere", "overseas", "worldwide", "globally"]);
+const PLACE_SUFFIX = new Set(["city", "state", "county"]);
+/** Written as ordinary words unless the brief shouts or capitalises them. */
+const UPPER_ONLY = new Set(["us", "la"]);
 /** "for a ... client(s)/market/time zone/hours" after a place says why it is mentioned, not where to look. */
 const MARKET_PURPOSE = /^(?:(?:only|exclusively)\s+)?(?:(?:working|business)\s+hours|time\s*-?zones?)\b|^(?:(?:only|exclusively)\s+)?for\s+(?:(?:a|an|the|some|our|their)\s+)?(?:(?:prior|previous|past|relevant|local|existing|better|more|normal|standard)\s+)*(?:client\s+(?:experience|references?)|clients?|markets?|(?:business|working)\s+hours|time\s*-?zones?(?:\s+(?:overlap|coverage|alignment|compatibility))?)(?=\s*(?:$|[,.])|\s+(?:with|from|during|preferred|required|if|when|unless)\b)/;
 
@@ -104,7 +117,19 @@ function tokenize(query: string): Token[] {
 }
 
 type Kind = "filter" | "boost" | "none";
-export type LocationMention = { place: string; kind: Kind; words: string[]; start: number; end: number };
+export type LocationMention = {
+  place: string;
+  kind: Kind;
+  words: string[];
+  start: number;
+  end: number;
+  /** A negated place or a region: kind is "none", but its words still leave the search terms. */
+  consumed?: boolean;
+  /** Boosted because the brief leaves the place open (history, a move, "or remote"); never promoted to a filter. */
+  open?: boolean;
+  /** Filler words that belonged to the location phrase ("from", "or remote", "client"). */
+  strip?: string[];
+};
 
 function aliasTable(vocabulary: string[]) {
   const table = new Map<string, string>();
@@ -133,11 +158,20 @@ export function findLocations(query: string, vocabulary: string[] = KNOWN_LOCATI
       const slice = tokens.slice(i, i + length);
       if (slice.some((token, k) => k > 0 && (token.break || token.hyphen))) continue;
       const alias = slice.map((token) => token.low).join(" ");
-      const place = table.get(alias);
+      const region = REGIONS.has(alias);
+      const place = region ? "Europe" : table.get(alias);
       if (!place) continue;
       const shouted = slice[0].text === slice[0].text.toUpperCase();
-      if (TWO_LETTER_NEED_CASE(alias) && !shouted && !triggered) continue;
-      return { place, length, alias };
+      if (UPPER_ONLY.has(alias)) {
+        if (!shouted) continue;
+        if (!hasLower && tokens.length > 1) continue;
+      } else if (alias === "gb" || alias === "uk") {
+        if (!shouted && !/^\p{Lu}/u.test(slice[0].text) && !triggered) continue;
+      } else if (alias.length <= 2 && !shouted && !triggered) continue;
+      let size = length;
+      const suffix = tokens[i + size];
+      if (!region && suffix && !suffix.break && !suffix.hyphen && PLACE_SUFFIX.has(suffix.low)) size++;
+      return { place, length: size, alias, region };
     }
     return null;
   };
@@ -170,40 +204,110 @@ export function findLocations(query: string, vocabulary: string[] = KNOWN_LOCATI
     return "boost";
   };
 
-  const found: LocationMention[] = [];
-  /** Where the last restricting place ended; a coordinated place right after it shares its trigger. */
-  let listEnd = -1;
+  /** Reads back from a place over bridge words: a negator ("not in"), or a history verb ("has worked in"). */
+  const lookBack = (i: number) => {
+    const words: string[] = [];
+    let mode: "neg" | "history" | null = null;
+    for (let k = i - 1, steps = 0; k >= 0 && steps < 4 && !tokens[k + 1].break; k--, steps++) {
+      const word = tokens[k].low;
+      if (NEGATORS.has(word)) {
+        mode = "neg";
+        words.push(word);
+        break;
+      }
+      if (word === "than" && tokens[k - 1]?.low === "other") {
+        mode = "neg";
+        words.push("other", "than");
+        break;
+      }
+      if (HISTORY.has(word) || (word === "up" && tokens[k - 1]?.low === "grew")) {
+        mode = "history";
+        break;
+      }
+      if (!BRIDGES.has(word)) break;
+    }
+    return { mode, words };
+  };
+
+  const found: (LocationMention & { group: number; endToken: number })[] = [];
+  /** The last place of a list and how the list was introduced; a coordinated place right after shares it. */
+  let list = { end: -1, mode: "filter" as "filter" | "neg" | "history" | "boost", group: 0 };
+  let groups = 0;
+  let moveTarget = -1;
   const joiners = new Set(["and", "or", "the", "only", "exclusively"]);
   const continuesList = (i: number) => {
-    if (listEnd < 0 || i < listEnd) return false;
-    const between = tokens.slice(listEnd, i);
+    if (list.end < 0 || i < list.end) return false;
+    const between = tokens.slice(list.end, i);
     const closed = between.some((token) => token.low === "only" || token.low === "exclusively");
     if (closed && !between.some((token) => token.low === "and" || token.low === "or")) return false;
-    const separated = tokens[listEnd]?.break || between.some((token) => token.low === "and" || token.low === "or") || tokens[i].break;
-    return separated && between.every((token) => joiners.has(token.low) || token.break) && i - listEnd <= 3;
+    const separated = tokens[list.end]?.break || between.some((token) => token.low === "and" || token.low === "or") || tokens[i].break;
+    return separated && between.every((token) => joiners.has(token.low) || token.break) && i - list.end <= 3;
   };
   for (let i = 0; i < tokens.length; ) {
     const prev = prevWord(i);
-    const triggered = Boolean(prev && TRIGGERS.has(prev.low)) || continuesList(i);
-    const hit = mentionAt(i, triggered);
+    const continued = continuesList(i);
+    const back = lookBack(i);
+    const triggered = Boolean(prev && TRIGGERS.has(prev.low)) || continued;
+    const hit = mentionAt(i, triggered || back.mode !== null);
     if (!hit) {
       i++;
       continue;
     }
     const j = i + hit.length;
+    const base = { place: hit.place, words: tokens.slice(i, j).map((token) => token.low), start: tokens[i].start, end: tokens[j - 1].end, endToken: j };
+    const mode = back.mode ?? (continued && (list.mode === "neg" || list.mode === "history") ? list.mode : null);
+    if (hit.region || mode === "neg") {
+      found.push({ ...base, kind: "none", consumed: true, strip: back.words, group: -1 });
+      list = hit.region ? { end: -1, mode: "filter", group: 0 } : { end: j, mode: "neg", group: 0 };
+      i = j;
+      continue;
+    }
     const verdict = standsAlone(i, j);
-    const kind: Kind = verdict === "ok" ? (triggered ? "filter" : "boost") : verdict;
-    found.push({
-      place: hit.place,
-      kind,
-      words: tokens.slice(i, j).map((token) => token.low),
-      start: tokens[i].start,
-      end: tokens[j - 1].end,
-    });
-    listEnd = kind === "filter" ? j : -1;
+    const strip: string[] = [];
+    let kind: Kind = verdict === "ok" ? (triggered ? "filter" : "boost") : verdict;
+    let open = i === moveTarget;
+    if (open && kind === "filter") kind = "boost";
+    if (kind === "filter" && mode !== null) {
+      kind = "boost";
+      open = true;
+    }
+    // "from X to Y" is a move, not a restriction.
+    if (kind === "filter" && prev?.low === "from" && tokens[j]?.low === "to" && tokens[j + 1] && mentionAt(j + 1, false)) {
+      kind = "boost";
+      open = true;
+      moveTarget = j + 1;
+      strip.push("to");
+    }
+    if (kind !== "none" && prev && TRIGGERS.has(prev.low)) strip.push(prev.low);
+    // "for a US client": the noun that said why the place was mentioned goes with it.
+    if (kind === "boost" && tokens[j] && /^(?:clients?|markets?)$/.test(tokens[j].low) && (!tokens[j + 1] || tokens[j + 1].break)) strip.push(tokens[j].low);
+    if (kind === "filter" && !continued) groups++;
+    const group = kind === "filter" ? (continued && list.mode === "filter" ? list.group : groups) : -1;
+    found.push({ ...base, kind, strip, group, ...(open ? { open } : {}) });
+    list = kind === "filter" ? { end: j, mode: "filter", group } : mode === "history" ? { end: j, mode: "history", group: 0 } : { end: -1, mode: "filter", group: 0 };
     i = j;
   }
-  return found;
+  // "Berlin or remote", "the UK or abroad": the brief leaves the place open, so it only boosts.
+  const lastOfGroup = new Map<number, (typeof found)[number]>();
+  for (const mention of found) if (mention.group > 0) lastOfGroup.set(mention.group, mention);
+  for (const last of lastOfGroup.values()) {
+    let t = last.endToken;
+    if (tokens[t]?.break && tokens[t + 1]?.low === "or") t++;
+    const widener = tokens[t]?.low === "or" ? tokens[t + 1]?.low : undefined;
+    if (!widener || !WIDENERS.has(widener)) continue;
+    for (const mention of found)
+      if (mention.group === last.group) {
+        mention.kind = "boost";
+        mention.open = true;
+      }
+    last.strip = [...(last.strip ?? []), "or", widener, ...(tokens[t + 2]?.low === "else" ? ["else"] : [])];
+  }
+  return found.map((mention) => {
+    const { group, endToken, ...rest } = mention;
+    void group;
+    void endToken;
+    return rest;
+  });
 }
 
 export interface LiveBrief {
@@ -219,18 +323,24 @@ export interface LiveBrief {
 /** Parses once per request. `vocabulary` is the index's own location values (see locationVocabulary). */
 export function parseLiveBrief(query: string, muted: string[] = [], vocabulary: string[] = KNOWN_LOCATIONS): LiveBrief {
   const intent = interpretBrief(query);
-  const mentions = findLocations(query, vocabulary).filter((mention) => mention.kind !== "none");
-  const words = new Set(mentions.flatMap((mention) => mention.words.flatMap((word) => word.split(" "))));
+  const all = findLocations(query, vocabulary);
+  const mentions = all.filter((mention) => mention.kind !== "none");
+  const words = new Set(
+    all.filter((mention) => mention.kind !== "none" || mention.consumed).flatMap((mention) => [...mention.words, ...(mention.strip ?? [])].flatMap((word) => word.split(" "))),
+  );
   // "based in X" and "X-based": the filler word goes with the place.
   if (mentions.length) ["based", "located"].forEach((word) => words.add(word));
   let filters = [...new Set(mentions.filter((mention) => mention.kind === "filter").map((mention) => mention.place))];
-  let boosts = [...new Set(mentions.filter((mention) => mention.kind === "boost").map((mention) => mention.place))].filter((place) => !filters.includes(place));
+  const boostOf = (open: boolean) => [...new Set(mentions.filter((mention) => mention.kind === "boost" && Boolean(mention.open) === open).map((mention) => mention.place))].filter((place) => !filters.includes(place));
+  let boosts = boostOf(false);
+  const openBoosts = boostOf(true).filter((place) => !boosts.includes(place));
   const terms = intent.terms.filter((term) => !words.has(term) && !muted.includes(term));
   // A brief that is only a place ("Japan", "Freelance Tokyo") is asking for that place.
   if (!terms.length && !filters.length) {
     filters = boosts;
     boosts = [];
   }
+  boosts = [...boosts, ...openBoosts];
   return {
     freelance: intent.freelance && !muted.includes("freelance"),
     types: intent.types.filter((type) => !muted.includes(`type:${type}`)),

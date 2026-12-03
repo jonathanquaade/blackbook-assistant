@@ -4,7 +4,9 @@
  * results AND that result's tier is "strong". Writes JSON to the path given as argv[2], if any.
  * Needs .blackbook-index/ (npm run build:index, read-only against Notion, or --from-backup).
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { readBundle } from "../src/lib/live/bundle";
 import { benchmarkHalf } from "../src/lib/live/benchmark-split";
@@ -47,10 +49,44 @@ async function main() {
       boost: (result.brief as { boostLocations?: string[] }).boostLocations ?? [], top: result.results.slice(0, 5).map((item) => item.name), count: result.results.length });
   }
   if (process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(rows, null, 1));
-  for (const half of ["tuning", "heldout"])
-    for (const mode of ["keyword", "hybrid"]) {
-      const set = (rows as { half: string; mode: string; answerable: boolean; hit: boolean }[]).filter((r) => r.half === half && r.mode === mode && r.answerable);
-      console.log(`${half} ${mode}: ${set.filter((r) => r.hit).length} of ${set.length} answerable briefs with a strong top-5 hit`);
-    }
+  return rows as Row[];
 }
-main().then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });
+
+type Row = { half: string; mode: string; answerable: boolean; hit: boolean };
+const score = (rows: Row[], half: string, mode: string) => {
+  const set = rows.filter((r) => r.half === half && r.mode === mode && r.answerable);
+  return `${set.filter((r) => r.hit).length} of ${set.length}`;
+};
+
+/**
+ * Baseline: the same script run in a detached worktree of origin/main (so main's own brief.ts and
+ * search code), sharing this checkout's node_modules and bundled index. Skipped with NO_BASELINE=1.
+ */
+function mainBaseline(): Row[] | null {
+  if (process.env.NO_BASELINE) return null;
+  const top = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bb-main-"));
+  const tree = path.join(dir, "tree");
+  const out = path.join(dir, "rows.json");
+  try {
+    execFileSync("git", ["worktree", "add", "--detach", tree, "origin/main"], { cwd: top, stdio: "ignore" });
+    for (const link of ["node_modules", ".blackbook-index"]) fs.symlinkSync(path.join(top, "web", link), path.join(tree, "web", link));
+    fs.copyFileSync(path.join(top, "web/scripts/eval-location.ts"), path.join(tree, "web/scripts/eval-location.ts"));
+    fs.copyFileSync(path.join(top, "web/src/lib/live/benchmark-split.ts"), path.join(tree, "web/src/lib/live/benchmark-split.ts"));
+    execFileSync("npx", ["tsx", "scripts/eval-location.ts", out], { cwd: path.join(tree, "web"), stdio: "ignore", env: { ...process.env, NO_BASELINE: "1" } });
+    return JSON.parse(fs.readFileSync(out, "utf8"));
+  } catch (error) {
+    console.error("baseline from origin/main failed:", (error as Error).message);
+    return null;
+  } finally {
+    try { execFileSync("git", ["worktree", "remove", "--force", tree], { cwd: top, stdio: "ignore" }); } catch { /* temp dir only */ }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+main().then((rows) => {
+  const base = mainBaseline();
+  for (const half of ["tuning", "heldout"])
+    for (const mode of ["keyword", "hybrid"])
+      console.log(`${half} ${mode}: branch ${score(rows, half, mode)}${base ? `, main ${score(base, half, mode)}` : ""} answerable briefs with a strong top-5 hit`);
+  process.exit(0);
+}, (error) => { console.error(error); process.exit(1); });
