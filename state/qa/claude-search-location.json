@@ -1,6 +1,6 @@
 {
  "branch": "claude/search-location",
- "commit": "902069a",
+ "commit": "7687f89",
  "date": "2026-12-03",
  "verdict": "fail",
  "checks": {
@@ -9,28 +9,37 @@
   "typecheck": "pass",
   "build": "pass",
   "smoke": "pass",
-  "eval:location": "branch equals main on all four halves (2/8,3/8,2/8,4/8); no gain on benchmark, cleanup verified: no bb-main worktree or tmp dir left"
+  "eval:location": "branch equals main on all four halves (2/8,3/8,2/8,4/8)"
  },
  "hard_rules": {
-  "eligibility": "pass: search.ts unchanged since 34b603f; boost only adds to score, strong tier still sorts first",
-  "private_fields": "pass: brief gains only boostLocations (place names)",
-  "worktree_cleanup": "pass"
+  "eligibility": "pass: search.ts not changed vs main",
+  "private_fields": "pass: brief gains only boostLocations (place names)"
  },
  "findings": [
   {
    "severity": "blocking",
+   "file": "web/src/lib/live/brief.ts (standsAlone, 'only' branch)",
+   "scenario": "REGRESSION vs main: a bare place followed by 'only' no longer filters. 'London only', 'motion designer, London only', 'UK only', 'Berlin only please', 'illustrator Paris only', 'London or Paris only' all give boost with 'only' left as a search term; main filtered London only/Paris only. 'in London only' and 'UK-based only' still filter.",
+   "fix": "Treat '<place> only/exclusively' as a filter (and strip 'only'), unless MARKET_PURPOSE matches."
+  },
+  {
+   "severity": "blocking",
+   "file": "web/src/lib/live/brief.ts (NEGATORS, lookBack)",
+   "scenario": "Inverted negation still filters TO the excluded place: 'anyone except those in Paris' filters France; 'I do not want anyone from Russia' filters Russia; 'avoid people located in Dubai' filters UAE. Bridge set lacks those/people/located/want/anyone-from.",
+   "fix": "Detect negator within the clause (not, avoid, except, do not want, no) within ~6 tokens, not only through a fixed bridge set."
+  },
+  {
+   "severity": "important",
    "file": "web/src/lib/live/brief.ts",
-   "scenario": "Soft-preference and widening phrases still filter: 'preferably in Stockholm', 'PREFERABLY IN PARIS, TYPE DESIGNER', 'remote or in London' (remote first), 'in Oslo, open to remote'; and negation 'no one from Canada please' filters Canada. Each empties or inverts results.",
-   "fix": "Treat preferably/ideally/ideal/would be great/bonus/open to remote/remote or in X as boost; add 'no one from', 'no ... from' to negation."
+   "scenario": "'leaning towards someone from Dublin' filters Ireland (soft phrasing not in SOFT_WORDS).",
+   "fix": "Add leaning towards/lean/would help/lovely etc, or default 'from X' without a hard word to boost."
   },
   {
    "severity": "nit",
-   "file": "web/src/lib/live/brief.ts",
-   "scenario": "Places in a client or publication role boost: 'for a Swiss bank' boosts Switzerland, 'designer for the new york times' boosts US. Boost only, low harm.",
-   "fix": "Skip 'for a/the <place>' boosts when followed by org nouns."
+   "scenario": "Defensible boosts: 'Danish furniture brand wants a Copenhagen designer', 'brand designer, Lisbon'; 'Vienna Secession poster style' gets no boost (place in a name, harmless)."
   }
  ],
- "phrases_probed": 130,
+ "phrases_probed": 171,
  "notes": "Parser attacked with ~130 own phrases (/tmp scratchpad scripts, not committed). Correct on: all-caps, lowercase city names after 'in', Berlin-based, multi-place lists, 'Paris Review', 'Porto Rocha', 'remote' alone, 'anywhere in the world'.",
  "rereview_date": "2026-12-03",
  "fresh_phrases": {
@@ -57,5 +66,10 @@
    "NYC next week only boosts (safe)"
   ]
  },
- "overfitting": "Engineer tuned on web/blackbook-location-heldout.json (30/30 not independent). Independent score is 32 of 42 with 5 false filters vs main 15 of 42 with 18."
+ "overfitting": "Engineer tuned on web/blackbook-location-heldout.json (30/30 not independent). Independent score is 32 of 42 with 5 false filters vs main 15 of 42 with 18.",
+ "fresh_set_v3": {
+  "phrases": 41,
+  "branch": "32 pass, 4 false filters (leaning towards Dublin; except those in Paris; do not want anyone from Russia; avoid people located in Dubai), plus 3 clear restrictions failing to filter (London or Paris only; London only; Lisbon bare)",
+  "main": "10 pass, 21 false filters (country naming differs, United States vs US, inflates)"
+ }
 }
