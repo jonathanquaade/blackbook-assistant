@@ -1,0 +1,12 @@
+{
+  "branch": "claude/review-writeback-followups",
+  "head": "c695bcd",
+  "prior": "state/qa/claude-review-writeback-followups.json (findings 1, 2)",
+  "verdict": "pass",
+  "checks": {"npm_ci": "ok", "npm_test": "215 pass", "lint": "pass", "typecheck": "pass", "build": "pass"},
+  "finding_1_recheck": "resolved. Probe with setItem always throwing: decision visible on repeated peek(), a no-op update keeps it, a later update after storage recovers persists decision plus new edits, and a second store on the same storage sees it. Mutation: reverting queue-store.ts makes the new quota test fail.",
+  "finding_2_recheck": "resolved. retire now also requires the page's own lastEdited >= savedEdited, so a stale snapshot (older edit time) cannot retire the lock however skewed confirmedAt is (9e12 case tested). Mutation: reverting review-queue.ts makes the same-minute test fail.",
+  "findings": [
+    {"severity": "nit", "file": "web/src/lib/queue-store.ts:48-52", "issue": "While memoryAuthoritative, only a real change persists the queue: a no-op update (page load) after storage recovers does not flush (probe: nothing written). Also a second tab's writes are ignored by this tab until its own write lands. Decision is not lost.", "fix": "Optional: retry setItem on no-op updates while the flag is set."}
+  ]
+}

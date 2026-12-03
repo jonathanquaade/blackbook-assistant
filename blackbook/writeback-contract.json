@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "decided": "Jonathan, 2026-12-01",
+  "about": "The one allow-list shared by the owner-only Review writeback (web/src/lib/live/writeback.ts) and keeper.py's contract guard. web/src/lib/writeback-contract.test.ts and scripts/tests/test_writeback_contract.py both read it. Change it only with a CLAUDE.md amendment from Jonathan.",
+  "owner_only_trigger": "The owner pressing a decision button (approve, request-changes, reject, undo) in Review. Nothing automatic and no agent.",
+  "editable_fields": [
+    "Type", "Capabilities", "Country", "Location", "Size", "Work Status", "Autonomy",
+    "Rating", "Familiarity", "Worked Together", "Work With?", "Website", "Instagram", "LinkedIn"
+  ],
+  "judgment_fields": ["Rating", "Worked Together", "Familiarity", "Work With?"],
+  "owner_properties": ["Entry Status", "Status Last Verified", "Open Questions", "Notes"],
+  "never_written": ["Images", "Email", "Day Rate", "Source", "AI Notes", "Name", "Works At", "Works At Link"],
+  "entry_status": {
+    "from": "Needs Review",
+    "approve": "Verified",
+    "request-changes": "Revisit",
+    "reject": "Rejected"
+  },
+  "notes": {
+    "mode": "append-only",
+    "signature": "Jonathan YYYY-MM-DD (Blackbook): ",
+    "undo_removes": false,
+    "once_per_text": true
+  },
+  "agent_forbidden": {
+    "properties": ["Notes"],
+    "entry_status_values": ["Verified"],
+    "judgment_fields_except_zero_state": ["Rating", "Worked Together", "Familiarity", "Work With?"]
+  },
+  "timezone": "Europe/London",
+  "writeback_bot_ids": ["37df84ba-ae13-8165-ac87-00270311d6dc"],
+  "writeback_bot_ids_note": "Notion user ids of the web write integration (GET /v1/users/me with the write key). Not secret. Today this is the one shared blacbook-assistant integration that Keeper also uses (Jonathan, 2026-12-01), so keeper.py must never create comments. If empty, no writeback can have happened and keeper's fail-closed gate stays open. The web server refuses BLACKBOOK_WRITEBACK=1 unless its own bot id is listed here (the web has no env override; this list is the only source of truth, keeper's BLACKBOOK_WRITEBACK_BOT_IDS override is for tests), so writeback can never be live without keeper knowing whose log comments to trust."
+}

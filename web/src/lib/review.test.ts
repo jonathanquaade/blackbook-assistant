@@ -3,6 +3,7 @@ import test from "node:test";
 import { requireOwner } from "./live/guard";
 import type { NotionPage } from "./live/projection";
 import { createReviewStore, orderReview, projectReviewEntry, type RankedEntry } from "./live/review";
+import { linkHref } from "./live/review-schema";
 import { slimManifest, slimVerdict } from "./live/review-sidecar";
 
 const rich = (value: string) => (value ? [{ plain_text: value }] : []);
@@ -62,8 +63,10 @@ test("projection never carries Notes, Day Rate or Email, and rejects unsafe link
   const ranked = projectReviewEntry(page(1, { notes: "SECRET NOTE TEXT" }), side("pass", ["a.jpg"]), {});
   assert.equal(ranked.hasNotes, true);
   const json = JSON.stringify(ranked.entry);
-  for (const leak of ["SECRET NOTE TEXT", "987654", "private@example.com", "Day Rate", "javascript:"]) assert.ok(!json.includes(leak), leak);
-  assert.equal(ranked.entry.instagram, null);
+  for (const leak of ["SECRET NOTE TEXT", "987654", "private@example.com", "Day Rate"]) assert.ok(!json.includes(leak), leak);
+  // the data is the stored string, whatever it is; whether it may become a link is decided where it is rendered
+  assert.ok(/^javascript:/.test(ranked.entry.instagram ?? ""));
+  assert.equal(linkHref(ranked.entry.instagram), null, "an unsafe stored link is never an href");
   assert.equal(ranked.entry.employerHost, "acme.test");
   assert.equal(ranked.entry.items[0].caption, "Project a.jpg");
   assert.equal(ranked.entry.autonomy, "3");
@@ -171,4 +174,12 @@ test("a page that left Needs Review inside the cache window is not signed", asyn
   live = page(1, { status: "Verified" });
   const fresh = createReviewStore({ load: async () => [page(1)], retrieve: async () => live, employerName: async () => null, sidecar: () => side() });
   assert.equal(await fresh.signedUrl(ID(1), "a.jpg"), null);
+});
+
+test("a served entry carries when the server read it live from Notion, so the browser can tell a stale snapshot", async () => {
+  const t = 7_000_000;
+  const pages = [page(1)];
+  const store = createReviewStore({ load: async () => pages, retrieve: async (id) => pages.find((p) => p.id === id)!, employerName: async () => null, sidecar: () => side(), now: () => t });
+  const served = await store.page(0, 5);
+  assert.equal(served.entries[0].confirmedAt, t);
 });

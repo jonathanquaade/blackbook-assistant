@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { NotionPage } from "./live/projection";
 import { projectReviewEntry } from "./live/review";
-import { buildEditSchema, editPayload, mergeEdits } from "./live/review-schema";
+import { buildEditSchema, editPayload, mergeEdits, normalizeUrl } from "./live/review-schema";
 import { advance, decide, emptyQueue, saveEdits, undo } from "./review-queue";
 
 const sel = (...names: string[]) => ({ type: "select", select: { options: names.map((name) => ({ name })) } });
@@ -103,4 +103,16 @@ test("approve carries the saved local edits; edits never mutate the original", (
 test("the review entry never carries Email or Day Rate", () => {
   const json = JSON.stringify(entry);
   assert.ok(!json.includes("private@example.com") && !json.includes("987654"));
+});
+
+test("review 1: a link pasted without https:// is stored normalised, and a draft the payload would drop is not a link", () => {
+  const fields = buildEditSchema({ ...schemaProps, LinkedIn: { type: "url" } });
+  const entry = projectReviewEntry(page, { verdict: null, manifest: [] }, {}).entry;
+  assert.deepEqual(editPayload(fields, entry, { LinkedIn: "linkedin.com/in/alex" }), { LinkedIn: "https://linkedin.com/in/alex" });
+  assert.deepEqual(editPayload(fields, entry, { LinkedIn: " www.alex.design/work?x=1 " }), { LinkedIn: "https://www.alex.design/work?x=1" });
+  assert.equal(normalizeUrl("https://example.com/a"), "https://example.com/a");
+  for (const bad of ["alex", "not a link", "javascript:alert(1)", "ftp://x.com", "", "   ", "a.", ".com"]) {
+    assert.equal(normalizeUrl(bad), null, bad);
+    assert.deepEqual(editPayload(fields, entry, { LinkedIn: bad }), {}, `${bad} is dropped, so it can never count as an answer`);
+  }
 });

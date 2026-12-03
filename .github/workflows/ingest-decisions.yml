@@ -1,0 +1,64 @@
+name: Ingest Review decisions
+
+# The web Review (owner-only writeback) logs each decision as a Notion page comment. This job turns those
+# into set_by jonathan provenance in git (keeper.py ingest-decisions), hourly, because Vercel cannot commit.
+# keeper also ingests per page at the start of set/status/ask/get, so this is the catch-all.
+# Skips cleanly when NOTION_API_KEY is not set. The web write integration's bot id is committed in
+# blackbook/writeback-contract.json (writeback_bot_ids); while that list is empty keeper ingests nothing and exits 0.
+# NOTION_API_KEY here is the shared blacbook-assistant integration (Read comments enabled), the same one the web
+# app writes with. Keeper never creates comments (keeper.py refuses POST /comments).
+on:
+  schedule:
+    - cron: "47 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ingest-decisions
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check secrets
+        id: gate
+        env:
+          NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
+        run: |
+          if [ -z "$NOTION_API_KEY" ]; then
+            echo "NOTION_API_KEY is not set; skipping decision ingest." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - name: Ingest decisions
+        if: steps.gate.outputs.run == 'true'
+        env:
+          NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
+          NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}
+        run: |
+          python3 scripts/keeper.py ingest-decisions --since 48 | tee -a "$GITHUB_STEP_SUMMARY"
+          git config user.name "keeper-ingest"
+          git config user.email "actions@github.com"
+          git add state/provenance state/decisions state/roster
+          if git diff --cached --quiet; then
+            echo "No new decisions."
+          else
+            git commit -m "Ingest Review decisions $(date -u +%Y-%m-%dT%H:%M)"
+            pushed=false
+            for attempt in 1 2 3; do
+              if git pull --rebase origin main && git push origin HEAD:main; then pushed=true; break; fi
+              git rebase --abort 2>/dev/null || true
+              sleep $((attempt * 5))
+            done
+            if [ "$pushed" != true ]; then
+              echo "Could not push the ingested provenance to main after 3 attempts (branch protection or a rebase conflict)." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          fi
