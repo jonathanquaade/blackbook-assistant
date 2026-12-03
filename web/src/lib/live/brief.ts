@@ -280,7 +280,10 @@ export function findLocations(query: string, vocabulary: string[] = KNOWN_LOCATI
     }
     if (kind !== "none" && prev && TRIGGERS.has(prev.low)) strip.push(prev.low);
     // "for a US client": the noun that said why the place was mentioned goes with it.
-    if (kind === "boost" && tokens[j] && /^(?:clients?|markets?)$/.test(tokens[j].low) && (!tokens[j + 1] || tokens[j + 1].break)) strip.push(tokens[j].low);
+    if (kind === "boost" && tokens[j] && /^(?:clients?|markets?)$/.test(tokens[j].low) && (!tokens[j + 1] || tokens[j + 1].break)) {
+      strip.push(tokens[j].low);
+      open = true;
+    }
     if (kind === "filter" && !continued) groups++;
     const group = kind === "filter" ? (continued && list.mode === "filter" ? list.group : groups) : -1;
     found.push({ ...base, kind, strip, group, ...(open ? { open } : {}) });

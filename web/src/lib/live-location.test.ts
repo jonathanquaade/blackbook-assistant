@@ -35,6 +35,7 @@ const PHRASES: Row[] = [
   ["Freelance Tokyo", "filter", ["Japan"]],
   // Mentions that do not restrict only boost.
   ["Type designer for a US client", "boost", ["US"]],
+  ["designer for a US client", "boost", ["US"]],
   ["Designer for a Tokyo brand", "boost", ["Japan"]],
   ["Working with a Tokyo brand, packaging designer", "boost", ["Japan"]],
   ["London-style editorial designer", "boost", ["UK"]],
