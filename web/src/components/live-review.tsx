@@ -14,22 +14,11 @@ import type { LiveResult } from "@/lib/live/search";
 import { LiveProfileDialog } from "./live-profile-dialog";
 import { applyProposal, detectChoice, detectProposal, fieldView } from "@/lib/review-proposal";
 import { Modal } from "./modal";
+import { heldLocally, heldLocallyIds, loadMode, modeAfterRefresh, OFF_MODE, SHADOW_OFF_NOTE, retrySends, sendsDecision, type WritebackMode } from "@/lib/review-mode";
 
 const KEY = "blackbook.shadow-review.v2";
 const LABEL: Record<Action, string> = { approve: "Approved", "request-changes": "Changes requested", reject: "Rejected" };
 
-/** What the server says it will do (or did) for Review decisions: shadow, a dry-run plan, or saving to Notion. */
-interface WritebackMode {
-  mode: "off" | "dry" | "on";
-  /** How many entries are in the pilot. The ids stay on the server, which answers shadow for the rest. */
-  pilotCount: number;
-  /** On with no pilot list: every Needs Review entry saves. */
-  all?: boolean;
-  /** BLACKBOOK_WRITEBACK=1 on a Vercel preview: behaves as dry, never saves. */
-  preview?: boolean;
-  /** Setup only: the write key's bot id when it is not yet in the committed list. Not a secret. */
-  writeBotId?: string;
-}
 interface DryPlan {
   fields: { name: string; from: unknown; to: unknown }[];
   also: string[];
@@ -47,14 +36,30 @@ function syncView(decision: Decision, inflight: boolean): { kind: SyncKind; text
   if (decision.sync === "shadow") return { kind: "shadow", text: `Not saved: ${reason || "shadow mode"}` };
   return null;
 }
-function decidedLabel(decision: Decision, inflight: boolean) {
+const HELD_TEXT = "Not saved (made before saving was on)";
+function decidedLabel(decision: Decision, inflight: boolean, held = false) {
   const base = LABEL[decision.action];
+  if (held) return `${base} (${HELD_TEXT})`;
   return syncView(decision, inflight)?.text ? `${base} (${syncView(decision, inflight)?.text.replace(/ ✓$/, "")})` : `${base} (would set ${WOULD_SET[decision.action]})`;
 }
 /** "Would write: Rating empty to 4, Verified, Notes +1 line" from a dry-run plan. */
 const planSummary = (plan: DryPlan) => `Would write: ${[...plan.fields.map((item) => `${item.name} ${shown(item.from)} to ${shown(item.to)}`), ...plan.also].join(", ")}`;
 
-function SyncLine({ name, decision, inflight, onRetry, onReview }: { name?: string; decision: Decision; inflight: boolean; onRetry: () => void; onReview: () => void }) {
+function SyncLine({ name, decision, inflight, held, onRetry, onReview, onSaveNow }: { name?: string; decision: Decision; inflight: boolean; held?: boolean; onRetry: () => void; onReview: () => void; onSaveNow: () => void }) {
+  if (held && !inflight) {
+    return (
+      <div className="sync-line sync-failed" role="alert">
+        <span>
+          {name && <strong>{name}: </strong>}
+          {HELD_TEXT}
+        </span>
+        <span aria-hidden="true"> · </span>
+        <button type="button" className="pill-retry" onClick={onSaveNow}>
+          Save now
+        </button>
+      </div>
+    );
+  }
   const view = syncView(decision, inflight);
   if (!view) return null;
   const bad = view.kind === "failed" || view.kind === "conflict";
@@ -128,30 +133,51 @@ export function LiveReview() {
   const [schemaStatus, setSchemaStatus] = useState<SchemaStatus>("loading");
   const busy = useRef(false);
   const undoing = useRef(false);
+  const deciding = useRef(false);
   const { state, update } = useQueue();
-  const [mode, setMode] = useState<WritebackMode>({ mode: "off", pilotCount: 0 });
+  const [mode, setMode] = useState<WritebackMode>(OFF_MODE);
+  const modeRef = useRef<WritebackMode>(OFF_MODE);
+  const modeSeq = useRef(0);
   const [plans, setPlans] = useState<Record<string, DryPlan>>({});
   const [syncError, setSyncError] = useState("");
   /** Entries with a decision request in flight right now. A "pending" decision not in here was interrupted. */
   const [inflight, setInflight] = useState<string[]>([]);
 
-  useEffect(() => {
-    // Whether decisions are shadow, planned (dry) or saved to Notion is decided by the server. Fails to shadow.
-    fetch("/api/review/mode", { cache: "no-store" })
-      .then((response) => (response.ok ? (response.json() as Promise<WritebackMode>) : Promise.reject(new Error(String(response.status)))))
-      .then(setMode)
-      .catch(() => undefined);
+  /** Asks the server for the mode now. Returns the mode to act on: a failed refresh counts as off. The shown mode only moves on a confirmed answer, and a slower, older answer never overwrites a newer one. */
+  const refreshMode = useCallback(async (): Promise<WritebackMode> => {
+    const seq = ++modeSeq.current;
+    const fresh = await loadMode((input, init) => fetch(input, init));
+    const superseded = seq !== modeSeq.current;
+    if (fresh && !superseded) {
+      modeRef.current = fresh;
+      setMode(fresh);
+    }
+    return modeAfterRefresh(fresh, superseded);
   }, []);
+  useEffect(() => {
+    // The server decides whether decisions are shadow, planned (dry) or saved to Notion, and that can change while the
+    // tab is open: ask on load, and again whenever the tab is focused or shown.
+    void refreshMode();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshMode();
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refreshMode]);
   // In "on" every decision is sent; the server writes pilot entries and answers shadow (403) for the rest.
-  const saves = () => mode.mode === "on";
+  const saves = (current: WritebackMode = mode) => current.mode === "on";
 
   const send = useCallback(
-    async (entryId: string) => {
+    async (entryId: string, liveMode: WritebackMode = modeRef.current) => {
       const payload = decisionPayload(peek(), entryId);
       if (!payload) return;
       const mark = (sync: SyncState | undefined, note?: string, marker?: { pageEdited?: string; savedAtMs?: number }) => update((current) => markSync(current, entryId, payload.decisionId, sync, note, marker));
       setInflight((current) => [...current.filter((id) => id !== entryId), entryId]);
-      if (mode.mode === "on") mark("pending");
+      if (liveMode.mode === "on") mark("pending");
       try {
         const response = await fetch("/api/review/decision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(35_000) });
         const data = (await response.json().catch(() => ({}))) as { state?: string; reason?: string; error?: string; plan?: DryPlan; pageEdited?: string; savedAtMs?: number };
@@ -160,7 +186,7 @@ export function LiveReview() {
         else if (data.state === "dry" && data.plan) {
           setPlans((current) => ({ ...current, [entryId]: data.plan as DryPlan }));
           mark(undefined);
-        } else if (data.state === "shadow") mark("shadow", data.reason === "pilot" ? "outside the pilot" : "writeback is off");
+        } else if (data.state === "shadow") mark("shadow", data.reason === "pilot" ? "outside the pilot" : SHADOW_OFF_NOTE);
         else if (data.state === "conflict") mark("conflict", data.reason);
         else if (data.state === "invalid") mark("failed", data.error);
         else mark("failed", data.reason ?? "the server did not confirm it");
@@ -170,7 +196,7 @@ export function LiveReview() {
         setInflight((current) => current.filter((id) => id !== entryId));
       }
     },
-    [update, mode.mode],
+    [update],
   );
   const problems = problemIds(state, inflight);
   const unsynced = problems.filter((id) => state.decisions[id]?.sync !== "conflict");
@@ -230,6 +256,10 @@ export function LiveReview() {
 
   const entry = entries[index];
   const ids = useMemo(() => entries.map((item) => item.id), [entries]);
+  const navRef = useRef({ ids, index });
+  useEffect(() => {
+    navRef.current = { ids, index };
+  }, [ids, index]);
   // With writeback live, a decision that failed, conflicted or was refused was never saved and does not drop the badge.
   const undecided = total === null ? null : total - entries.filter((item) => countsAsDecided(state.decisions[item.id], mode.mode === "on")).length;
   useEffect(() => {
@@ -268,7 +298,7 @@ export function LiveReview() {
   const last = state.history.at(-1);
   const lastEntry = last ? entries.find((item) => item.id === last) : undefined;
 
-  function onDecide(action: Action, note: string, prompt?: PromptResult) {
+  async function onDecide(action: Action, note: string, prompt?: PromptResult) {
     if (!entry) return;
     const id = entry.id;
     // A decision Notion holds is replaced only after an explicit Undo, or Undo would lose its id.
@@ -277,15 +307,26 @@ export function LiveReview() {
       setSyncError(notice);
       return;
     }
+    // The mode may have changed since the page loaded (writeback switched on): ask the server before deciding.
+    if (deciding.current) return;
+    deciding.current = true;
+    let live: WritebackMode;
+    try {
+      live = await refreshMode();
+    } finally {
+      deciding.current = false;
+    }
     update((current) => {
       if (decisionLocked(current, id)) return current;
       const next = prompt ? approvePrompt(current, id, prompt) : decide(current, id, action, note);
       // The value each edited field had on the card he edited from; the server refuses the edit if Notion moved on.
       const base = Object.fromEntries(Object.keys(next.decisions[id]?.edits ?? {}).map((name) => [name, entryValue(entry, name)]));
-      return markSent(next, id, entry.openQuestions, saves(), base);
+      return markSent(next, id, entry.openQuestions, saves(live), base);
     });
-    if (saves() || mode.mode === "dry") void send(id);
-    setIndex(advance(ids, index, { ...state.decisions, [entry.id]: { action, note, at: "" } }));
+    if (sendsDecision(live)) void send(id, live);
+    // Navigation may have moved during the awaited refresh: advance from where the page is now.
+    const { ids: nowIds, index: nowIndex } = navRef.current;
+    setIndex(advance(nowIds, nowIndex, { ...peek().decisions, [id]: { action, note, at: "" } }));
   }
   async function onUndo() {
     const result = undo(state);
@@ -324,8 +365,22 @@ export function LiveReview() {
     const back = ids.indexOf(id);
     if (back >= 0) setIndex(back);
   }
+  /** A decision kept in this browser while the mode was off goes through the normal path: same decision id, re-checked mode. */
+  async function saveNow(id: string) {
+    const live = await refreshMode();
+    if (!heldLocally(peek(), id, live)) return;
+    update((current) => markSent(current, id, current.decisions[id]?.seen ?? "", true, current.decisions[id]?.base ?? {}));
+    void send(id, live);
+  }
+  /** Retry re-asks the server for the mode first; if it is off (or unreadable) the decision stays local and failed. */
+  async function retryNow(id: string) {
+    const live = await refreshMode();
+    if (!retrySends(live)) return;
+    void send(id, live);
+  }
   const nameOf = (id: string) => entries.find((item) => item.id === id)?.name ?? "An entry";
-  const lines = [...new Set([...(last ? [last] : []), ...problems])].filter((id) => state.decisions[id]);
+  const held = heldLocallyIds(state, mode);
+  const lines = [...new Set([...(last ? [last] : []), ...problems, ...held])].filter((id) => state.decisions[id]);
 
   return (
     <div className="review-page page-enter">
@@ -353,7 +408,7 @@ export function LiveReview() {
               if (at >= 0) setIndex(at);
             } else setProfile(indexResults.find((result) => result.id === person.id) ?? null);
           }}
-          decided={decided ? decidedLabel(decided, inflight.includes(entry.id)) : null}
+          decided={decided ? decidedLabel(decided, inflight.includes(entry.id), heldLocally(state, entry.id, mode) && !inflight.includes(entry.id)) : null}
           locked={decisionLocked(state, entry.id)}
           onLocked={() => setSyncError(lockedNotice(peek(), entry.id) ?? "")}
           modeNote={
@@ -401,7 +456,9 @@ export function LiveReview() {
                     name={id === last ? undefined : nameOf(id)}
                     decision={state.decisions[id]}
                     inflight={inflight.includes(id)}
-                    onRetry={() => void send(id)}
+                    held={held.includes(id)}
+                    onSaveNow={() => void saveNow(id)}
+                    onRetry={() => void retryNow(id)}
                     onReview={() => reviewAgain(id)}
                   />
                 ))}
