@@ -1,106 +1,111 @@
 {
  "page_id": "41ef84ba-ae13-8167-92dc-f5e90c6a8f41",
+ "name": "Andy Woodward",
  "reviewer_version": "v1",
- "reviewed_at": "2026-11-21T03:17:04",
+ "reviewed_at": "2026-12-03T02:00:00",
  "verdict": "pass",
- "attempt": 1,
+ "attempt": 2,
  "checks": [
   {
    "id": "A.project-diversity",
    "result": "pass",
-   "evidence": "6 distinct films (MAYHEM for Lost Surfboards, PUMA x Hello Sunrise, THE ART OF SURFING, Reef x Rose, Outerknown, Tenore); 6 thumbnails with distinct hashes, all titles on andywoodwardphoto.com."
+   "evidence": "6 film embeds/thumbs (MAYHEM, NOAH, PUMA, REEF, Outerknown, DEMO) plus 9 stills from 7 further named projects (GoPro, Rimowa De Passage, Toyota, Tenore NYC, Kalani, Amber, Wahine x ORB). Opened gopro-1, wahine-1: distinct, high-res."
   },
   {
    "id": "A.depth",
    "result": "pass",
-   "evidence": "Each film has a playable Vimeo embed under its thumbnail, so the full piece is viewable, not just a cover."
+   "evidence": "Playable embeds plus stills pulled from inside project pages."
   },
   {
    "id": "A.on-capability",
    "result": "pass",
-   "evidence": "All work is moving image he directed/shot, matching Film & video production. Note only: no still photography shown though Photography is tagged; his site links a public Photo Archive (f.io/XryVhE1e) the next pass could sample. Not off-capability, so not a fail."
+   "evidence": "Capabilities = Film & video production; all work is film (embeds, thumbs, film stills). Photo Archive is passphrase protected, documented in AI Notes."
   },
   {
    "id": "A.context-shots",
    "result": "pass",
-   "evidence": "Website shot is andywoodwardphoto.com homepage; Instagram shot is a real instagram.com/andywoodward profile page (opened the downloaded files)."
+   "evidence": "site-01.png opened: real andywoodwardphoto.com work grid, caption Website. IG profile shot absent: rejected login-wall capture, documented in AI Notes, queued in state/ig-queue.json (2026-12-03). Sanctioned path."
   },
   {
    "id": "A.captions",
    "result": "pass",
-   "evidence": "Every image captioned with project + linked source; captions match the frames shown."
+   "evidence": "Live body: every image block has a project caption and source. No anonymous images."
   },
   {
    "id": "A.embeds",
    "result": "pass",
-   "evidence": "6 Vimeo embeds present with thumbnail previews."
+   "evidence": "6 Vimeo embeds, each with thumbnail and linked metadata line."
+  },
+  {
+   "id": "A.absence-explained",
+   "result": "pass",
+   "evidence": "AI Notes explains the passphrase Photo Archive and the IG login wall."
   },
   {
    "id": "A.body-structure",
    "result": "pass",
-   "evidence": "22 live blocks: Work heading, items, context shots, divider; no orphans or duplicates. Images property files hash-identical to body images."
+   "evidence": "Live API: 30 blocks = h2 Work, 15 work images, 6 embeds + 6 meta paragraphs, 1 website shot, divider. No orphans. Images property lists the same 16 files, none rejected."
   },
   {
    "id": "B.type-links",
    "result": "pass",
-   "evidence": "Person; Website, Instagram, LinkedIn (andywoodwardphoto) and Email (andywoodwardphoto@gmail.com, on his site) all present and the right person."
+   "evidence": "Person; Website, Instagram (linked from own site), Email present. LinkedIn cleared as unconfirmed, documented; acceptable under the 0.8 floor."
   },
   {
    "id": "B.capabilities",
    "result": "pass",
-   "evidence": "Film & video production + Photography fit TAXONOMY; clip says editor/videographer/director, editing has no separate tag."
+   "evidence": "Film & video production, agent-set, matches clip and work. Photography proposed via Open Question."
   },
   {
    "id": "B.country-size-status",
    "result": "pass",
-   "evidence": "Location United States, Size 1, Freelance with site + LinkedIn + Statement Content roster named in AI Notes."
+   "evidence": "US, Size 1, Freelance; sources named in AI Notes (own site plus earlier roster read agree)."
   },
   {
    "id": "B.autonomy",
    "result": "pass",
-   "evidence": "Autonomy 3 with reasoning grounded in credits."
+   "evidence": "Autonomy 3 with hedged reasoning and seniority read in AI Notes."
   },
   {
    "id": "C.judgment",
    "result": "pass",
-   "evidence": "Familiarity Recommended by a friend from the clip (set_by jonathan); Worked Together Never and Work With? Unvetted not contradicted."
+   "evidence": "Familiarity 'Recommended by a friend' (set_by jonathan) matches the clip note 'recommended by james morrins'. Whether Morrins is a genuine friend is unverifiable; left untouched. Worked Together Never and Work With? Unvetted are uncontradicted zero-states. Rating empty."
   },
   {
    "id": "C.clip-note",
    "result": "pass",
-   "evidence": "Recommendation by James Morrins recorded in Familiarity and AI Notes; editor/videographer/director reflected."
+   "evidence": "Raw Name archived in clipped.md, Source verbatim. No Jonathan commentary in the body, so empty Notes is correct. Fuse claim removed."
   },
   {
    "id": "C.ai-notes",
    "result": "pass",
-   "evidence": "Facts verified: Red Bull TV lists NOAH (2023, with filmmaker Andy Woodward); Stockyard credits him on the Vimeo Staff Picked MAYHEM for Lost Surfboards; Montana State marketing + photography minor confirmed (Teton Gravity, Shoutout Colorado). Seniority + Autonomy present, inferences hedged."
-  },
-  {
-   "id": "D.open-questions",
-   "result": "pass",
-   "evidence": "Empty; nothing outstanding to ask."
+   "evidence": "Hedged; tail now reads Photography not tagged; Photo Archive is passphrase protected. Gate confirmed by tmp/andy/photo-archive-frameio.png."
   },
   {
    "id": "D.source",
    "result": "pass",
-   "evidence": "Source holds the clip note verbatim."
+   "evidence": "Matches clipped.md raw Name verbatim."
   },
   {
    "id": "D.provenance",
    "result": "pass",
-   "evidence": "state/provenance present; judgment zero-states and researched fields set_by agent, clip facts set_by jonathan. source_url null is the known tooling gap, noted not failed."
+   "evidence": "Capabilities and LinkedIn updated 2026-12-03 set_by agent; Familiarity and Source set_by jonathan. null source_url is the known tooling gap, not a fail."
   },
   {
    "id": "D.no-em-dashes",
    "result": "pass",
-   "evidence": "0 em-dashes in live page properties and all body blocks (checked page.json + blocks.json via keeper.api); keeper.py separators use the middle dot."
+   "evidence": "0 em-dashes in properties and manifest; live body uses middle dots."
+  },
+  {
+   "id": "D.open-questions",
+   "result": "pass",
+   "evidence": "Now \"1. Capabilities: add Photography?\" and \"2. LinkedIn?\", terse, no non-zero field asked."
   },
   {
    "id": "D.status",
    "result": "pass",
-   "evidence": "Live Entry Status is Needs Review; Notes untouched (empty)."
+   "evidence": "Flipped to Needs Review after re-review."
   }
  ],
- "to": "scraper",
- "note": "Independent review by a separate reviewer session (devin-7716019f31e149a2b0777cc7fa44db5b), read-only, checked against live Notion state; replaces the doer's self-review."
+ "to": "scout"
 }
