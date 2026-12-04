@@ -23,7 +23,7 @@ export const WRITEBACK_TIMEZONE = "Europe/London";
  * integration, shared with Keeper (Jonathan, 2026-12-01). If the list is empty, BLACKBOOK_WRITEBACK=1 is refused.
  */
 /** The web's ONLY source of trusted bot ids (no env override). A mutable array so tests can list a fake bot. */
-export const WRITEBACK_BOT_IDS: string[] = ["37df84ba-ae13-8165-ac87-00270311d6dc"];
+export const WRITEBACK_BOT_IDS: string[] = ["3390bcac-5afa-4377-a332-fe81f88bd032"];
 
 /** Every Notion property the writeback may ever send, nothing else. */
 export const WRITABLE: readonly string[] = [...EDITABLE, ...OWNER_PROPERTIES];
