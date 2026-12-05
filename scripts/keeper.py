@@ -1115,6 +1115,10 @@ if __name__ == '__main__':
         rid = a[a.index('--run-id') + 1] if '--run-id' in a else None
         cmd_lease(a[1], a[2] if len(a) > 2 else None, ph, ag, rid)
     elif cmd == 'new':
+        # Lesson 2026-12-05: `keeper.py new --help` created a real entry named "--help".
+        # A name that looks like a flag (or is empty) is refused before any write.
+        if len(a) < 2 or not a[1].strip() or a[1].startswith('-'):
+            sys.exit('usage: keeper.py new "<Name>" [@payload.json] [--source "..."] (name must not start with "-")')
         src = a[a.index('--source') + 1] if '--source' in a else None
         body = a[2] if len(a) > 2 and not a[2].startswith('--') else '{}'
         cmd_new(a[1], body, src)
