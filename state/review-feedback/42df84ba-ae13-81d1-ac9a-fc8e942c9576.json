@@ -1,43 +1,17 @@
 {
   "page_id": "42df84ba-ae13-81d1-ac9a-fc8e942c9576",
   "reviewer_version": "v1",
-  "reviewed_at": "2026-12-05T16:00:00",
-  "verdict": "fail",
-  "attempt": 1,
-  "scraper_doubts": [
-    "Personal site abrahamcampillo.com returned 502 / unreachable (tried curl and Playwright), so no website context shot; no IG shot per brief (no handle).",
-    "Neutra VDL House and Converse Chuck 70 not found on mouthwash.studio credits; /project/neutra-vdl exists but does not credit Campillo, so not captured.",
-    "All 15 images are Mouthwash team work credited Direction/Creative Direction; personal authorship of each asset not proven.",
-    "Only one Vimeo embed (ATMOS, The Nature Of) was on credited project pages."
-  ],
+  "reviewed_at": "2026-12-05T18:00:00",
+  "verdict": "pass",
+  "attempt": 2,
   "checks": [
-    {"id": "B.country", "result": "fail", "owner": "scout",
-     "evidence": "Country property is absent from the live entry, though AI Notes places him in Los Angeles.",
-     "fix": "Set Country (United States) via keeper.py set with provenance."},
-    {"id": "A.thumbnail", "result": "fail", "owner": "scraper",
-     "evidence": "mw-vimeo-thumb.jpg is a fully black frame (pixel extrema 0,0), listed in Images and the manifest. Useless preview.",
-     "fix": "Re-fetch the Vimeo oEmbed thumbnail_url for vimeo.com/1251814259; if genuinely black, mark rejected in manifest and drop it. Then body-reset + upload."},
-    {"id": "D.ai-notes-accuracy", "result": "fail", "owner": "scout",
-     "evidence": "AI Notes says the website 'did not resolve from this environment'. dns.google returns A records for abrahamcampillo.com (198.185.159.145, 198.49.23.144, 198.185.159.144, 198.49.23.145) and www is a CNAME to ext-cust.squarespace.com. DNS is healthy, so the cause is misstated. From this environment curl gets no HTTP response (000) for apex and www; the 502 is a fetch/proxy-path failure, live content unverified.",
-     "fix": "Rewrite the website sentence: DNS is fine (Squarespace-hosted), site gave 502 / no response from this environment, cause unknown, so no website context shot."},
-    {"id": "A.context-shots", "result": "pass-with-note",
-     "evidence": "No website shot (documented, cause to be corrected). No IG shot: no personal handle found; the studio IG queue entry (mouthwash.studio) is not his, and the coordinator removed the URL-less queue entry. Open Question 1 covers Instagram."},
-    {"id": "A.project-diversity", "result": "pass",
-     "evidence": "5 distinct projects (Air Company, Utah Jazz, ATMOS, Thom Browne, The North Face). mw-12 and mw-14 opened and match captions."},
-    {"id": "A.captions-honest", "result": "pass",
-     "evidence": "Captions name project, 'Mouthwash Studio project, credited as Direction/Creative Direction', plus link."},
-    {"id": "B.capabilities", "result": "pass",
-     "evidence": "Creative direction, Graphic design, Identity systems; consistent with TAXONOMY and the work."},
-    {"id": "B.identity", "result": "pass",
-     "evidence": "Two independent sources (Developments interview, read.cv) per AI Notes; no wrong-person merge."},
-    {"id": "C.judgment-zero-states", "result": "pass",
-     "evidence": "Not contradicted by the clip note."},
-    {"id": "C.ai-notes-hedged", "result": "pass",
-     "evidence": "Seniority and Autonomy hedged; no em-dashes."},
-    {"id": "D.open-questions", "result": "pass",
-     "evidence": "1. Instagram? 2. LinkedIn? terse, fields empty."},
-    {"id": "D.source", "result": "pass",
-     "evidence": "Source holds clip provenance."}
+    {"id": "B.country", "result": "pass", "evidence": "Live Location = US, provenance source developments.media interview."},
+    {"id": "D.ai-notes-accuracy", "result": "pass", "evidence": "AI Notes now says DNS resolves (Squarespace-hosted), site gave no response or 502 from this environment, cause unknown, live content unverified."},
+    {"id": "A.thumbnail", "result": "pass", "evidence": "mw-vimeo-thumb.jpg marked rejected in manifest (all-black, variants black) and absent from live Images (15 mw-* files). Live body: 19 blocks = h2, 15 images, embed (vimeo.com/1251814259), linked paragraph, divider. Embed kept."},
+    {"id": "A.context-shots", "result": "pass", "evidence": "No website shot because site unreachable (documented in AI Notes); no IG handle found, asked in OQ1."}
+  ],
+  "notes": [
+    "Non-blocking: Autonomy 5 hedged in AI Notes, no unsure flag in provenance."
   ],
   "to": "scout"
 }

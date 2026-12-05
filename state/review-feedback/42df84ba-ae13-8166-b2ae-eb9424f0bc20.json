@@ -1,36 +1,16 @@
 {
   "page_id": "42df84ba-ae13-8166-b2ae-eb9424f0bc20",
   "reviewer_version": "v1",
-  "reviewed_at": "2026-12-05T16:00:00",
-  "verdict": "fail",
-  "attempt": 1,
-  "scraper_doubts": [
-    "Credited Operations, not a designer; images are studio project work, not hers personally.",
-    "No Capabilities tagged; capture is the three credited projects only.",
-    "Base page has no visible stills, so images are Vimeo thumbnails of its videos (type specimens, system sheet).",
-    "No personal site; IG not found, so no context shots and nothing queued.",
-    "Embeds use public vimeo.com URLs; not verified playable in Notion."
-  ],
+  "reviewed_at": "2026-12-05T18:00:00",
+  "verdict": "pass",
+  "attempt": 2,
   "checks": [
-    {"id": "identity", "result": "pass",
-     "evidence": "Name 'Susana Ripa' credited as Operations on the-north-face, casa and base pages of mouthwash.studio (verified live with curl). Link to the call rests on name match only, and AI Notes says so. No wrong-person merge: the Elisava Susana Ripa is explicitly excluded."},
-    {"id": "A.project-diversity", "result": "pass",
-     "evidence": "3 distinct projects (North Face, Casa, Base), 13 images, each captioned with project + (credited: Operations) + link. Opened ntf1.jpg and base_v1109347795.jpg; both match their captions."},
-    {"id": "A.embeds", "result": "pass", "evidence": "3 Vimeo embeds with thumbnails and linked captions."},
-    {"id": "A.context-shots", "result": "fail",
-     "evidence": "Manifest has no website homepage screenshot. mouthwash.studio is reachable and is her Works At Link, so a studio homepage shot was obtainable. The omission is not explained in AI Notes (it appears only in scraper_doubts).",
-     "fix": "scraper: scrape.py shot https://mouthwash.studio (caption 'Mouthwash Studio website'), body-reset, upload. Add a line to AI Notes that no personal site or IG was found, so no IG shot and no queue entry."},
-    {"id": "B.autonomy", "result": "fail",
-     "evidence": "Type is Person; Autonomy is required for Persons and is empty. AI Notes says 'no evidence of creative scope', but Autonomy is a run-a-project-unsupervised read and three ops credits support a hedged estimate.",
-     "fix": "scout: set Autonomy (set_by agent) with hedged reasoning in AI Notes, or document why it cannot be estimated at 0.8 confidence."},
-    {"id": "B.capabilities", "result": "pass",
-     "evidence": "Empty, not agent-contradicted. Operations is not a TAXONOMY.md capability; only producers map to Film & video production and there is no evidence she produces. Open Question 1 covers the role."},
-    {"id": "B.work-status", "result": "pass", "evidence": "Employed from the studio's own credits plus the call, hedged, no contradicting source."},
-    {"id": "C.ai-notes", "result": "pass", "evidence": "Hedged, seniority read present, no em-dashes in AI Notes or Open Questions."},
-    {"id": "D.open-questions", "result": "pass", "evidence": "Two terse numbered lines; Country is empty so asking is valid."},
-    {"id": "D.source", "result": "pass", "evidence": "Clip note provenance filled."},
-    {"id": "A.body-structure", "result": "unverified",
-     "evidence": "Live block count not checked this pass. Re-check the live body after the re-upload."}
+    {"id": "A.context-shots", "result": "pass", "evidence": "website-mw.png live in body (opened: real mouthwash.studio post-splash), captioned 'Mouthwash Studio website (employer)'. AI Notes states no personal site or Instagram found, so no IG shot and nothing queued."},
+    {"id": "B.autonomy", "result": "pass", "evidence": "Autonomy 2 set (set_by agent), AI Notes hedges it as low-confidence from three operations credits."},
+    {"id": "A.body-structure", "result": "pass", "evidence": "Live API: 22 blocks = h2 Work, 14 images incl. website shot, 3 embeds each with linked paragraph, divider; Images property has 14 files, none rejected."}
+  ],
+  "notes": [
+    "Non-blocking: Autonomy 2 is explicitly low-confidence but has no unsure flag in provenance; scout may add one."
   ],
   "to": "scraper"
 }
