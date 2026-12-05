@@ -28,6 +28,6 @@
     "judgment_fields_except_zero_state": ["Rating", "Worked Together", "Familiarity", "Work With?"]
   },
   "timezone": "Europe/London",
-  "writeback_bot_ids": ["37df84ba-ae13-8165-ac87-00270311d6dc"],
+  "writeback_bot_ids": ["3390bcac-5afa-4377-a332-fe81f88bd032"],
   "writeback_bot_ids_note": "Notion user ids of the web write integration (GET /v1/users/me with the write key). Not secret. Today this is the one shared blacbook-assistant integration that Keeper also uses (Jonathan, 2026-12-01), so keeper.py must never create comments. If empty, no writeback can have happened and keeper's fail-closed gate stays open. The web server refuses BLACKBOOK_WRITEBACK=1 unless its own bot id is listed here (the web has no env override; this list is the only source of truth, keeper's BLACKBOOK_WRITEBACK_BOT_IDS override is for tests), so writeback can never be live without keeper knowing whose log comments to trust."
 }

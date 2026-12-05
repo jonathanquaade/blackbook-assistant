@@ -25,7 +25,7 @@ test("the web allow-list equals blackbook/writeback-contract.json", () => {
   assert.deepEqual(CONTRACT_SNAPSHOT.entry_status, contract.entry_status);
   assert.equal(CONTRACT_SNAPSHOT.timezone, contract.timezone);
   assert.deepEqual([...WRITEBACK_BOT_IDS], contract.writeback_bot_ids);
-  assert.deepEqual([...WRITEBACK_BOT_IDS], ["37df84ba-ae13-8165-ac87-00270311d6dc"], "the shared blacbook-assistant integration, exactly");
+  assert.deepEqual([...WRITEBACK_BOT_IDS], ["3390bcac-5afa-4377-a332-fe81f88bd032"], "the shared blacbook-assistant integration, exactly");
   assert.deepEqual([...EDITABLE], contract.editable_fields);
 });
 
