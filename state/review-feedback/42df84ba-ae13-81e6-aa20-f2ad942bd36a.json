@@ -1,0 +1,21 @@
+{
+  "page_id": "42df84ba-ae13-81e6-aa20-f2ad942bd36a",
+  "reviewer_version": "v1",
+  "reviewed_at": "2026-12-05T17:30:00",
+  "verdict": "pass",
+  "attempt": 2,
+  "checks": [
+    {"id": "A.caption-accuracy", "result": "pass", "evidence": "Live body: Maximum campaign film still then Maximum brand stationery, matching max1 (film still) and max2 (stationery). Manifest agrees."},
+    {"id": "C.ai-notes-complete", "result": "pass", "evidence": "AI Notes now name the 5 verified Strategy credits, say images are brand outcomes not her deliverables, and explain the missing website and Instagram shots. No em-dashes."},
+    {"id": "A.credited-role-verification", "result": "pass", "evidence": "Attempt 1: fetched all five mouthwash.studio project pages; Katya Lien is under Strategy on each."},
+    {"id": "A.body-structure", "result": "pass", "evidence": "Live API: 14 blocks (h2 Work, 12 images, divider). Images property lists the same 12 files, none rejected."},
+    {"id": "D.no-em-dashes", "result": "pass", "evidence": "None in manifest or AI Notes."}
+  ],
+  "to": "scraper",
+  "scraper_doubts": [
+    "No personal site; Instagram not found, so no IG queue entry and no IG shot. Website context shot omitted (employer site only).",
+    "Work is Mouthwash project imagery for 5 projects crediting her as Strategy (casa, atmos, nourish, bonnie-clyde, maximum); images are brand outcomes, not strategy documents. Strategy deck pages not public.",
+    "Project pages carry no Vimeo/YouTube embeds, only private progressive mp4 loops, so no embeds or thumbnails.",
+    "Bonnie Clyde credit: Strategy with Jason Annas."
+  ]
+}

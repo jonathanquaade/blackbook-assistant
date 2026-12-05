@@ -1,0 +1,35 @@
+{
+  "page_id": "42df84ba-ae13-8100-934f-e55473081c1b",
+  "reviewer_version": "v1",
+  "reviewed_at": "2026-12-05T16:30:00",
+  "verdict": "fail",
+  "attempt": 1,
+  "to": "scraper",
+  "scraper_doubts": [
+    "Credits verified from Mouthwash project pages JSON (Design credit): Literary Sport, Rose Delights, The North Face, Air Company, Seed, Base. Images taken from each project's own Sanity doc (not DOM prefetch) and eyeballed.",
+    "No personal site or personal IG found; no context shots added. Mouthwash IG queued.",
+    "Project pages host mp4 via Vimeo progressive URLs (signed), not embeddable Vimeo/YouTube; no embeds.",
+    "Surname Freemire vs Tan unresolved; credits use Freemire."
+  ],
+  "checks": [
+    {"id": "A.project-diversity", "result": "pass", "evidence": "13 images across 5 distinct Mouthwash projects (Literary Sport, Rose Delights, The North Face, Air Company, Seed); mw-04 and mw-08 opened and match their captions"},
+    {"id": "A.captions-honest", "result": "pass", "evidence": "All captions say 'Mouthwash Studio project (credited as Design)' with a project link; matches the Design-only credits"},
+    {"id": "A.on-capability-depth", "result": "pass", "evidence": "Packaging, web and brand work, interiors not just heroes. Fine for Graphic design"},
+    {"id": "A.unexplored-sources", "result": "fail", "evidence": "Behance (behance.net/mackenziefreemire) and Are.na (are.na/mackenzie-freemire) were found but never opened. Are.na loads publicly (HTTP 200) and its bio reads 'Designer, Partner at MOUTHWASH Studio', which confirms identity and is a findable link. Behance returned 403 to curl here, so it needs a Playwright render (scrape.py --render) or a documented block. AI Notes still says 'no portfolio of her own was found', which is unverified.",
+     "fix": "Open both. Record Are.na (and Behance if confirmed as her) as links, or note each in AI Notes with the exact failure. Capture her own work from Behance if it exists. Correct the 'no portfolio found' claim."},
+    {"id": "A.context-shots", "result": "fail", "evidence": "No website homepage shot and no Instagram shot in manifest (13 project images only). Instagram login wall is an accepted exception, but no website context shot exists at all.",
+     "fix": "Add a scrape.py shot of her real personal page if found, else of mouthwash.studio labelled as the studio site. Note the IG login wall and queue in AI Notes."},
+    {"id": "A.absence-documented", "result": "fail", "evidence": "AI Notes does not mention the login-walled Instagram, blocked web.archive.org, the unopened Behance/Are.na, or why there are no context shots. The scraper doubts live only in this file.",
+     "fix": "Add one hedged line to AI Notes (keeper.py set @file) listing each gap and its cause."},
+    {"id": "B.capabilities-vs-credits", "result": "fail", "evidence": "Credited 'Design' on every project, never Direction. Are.na bio says 'Designer, Partner'. Provenance already marks Creative direction unsure. TAXONOMY: Creative direction = leads creative output across a team; no evidence of that. Capabilities are set_by agent (not locked), so the tag is changeable.",
+     "fix": "Drop Creative direction unless Behance/Are.na or an interview shows she leads direction. Keep Graphic design; add other tags only if the work supports them per TAXONOMY. If still unsure, tag general and ask 'Capabilities: Creative direction?'. Align AI Notes."},
+    {"id": "B.links", "result": "fail", "evidence": "Website and LinkedIn empty, though Are.na and Behance exist. No LinkedIn search result is stated in AI Notes beyond 'not found'.",
+     "fix": "Attach verified Are.na/Behance link(s) and state the LinkedIn search result in AI Notes."},
+    {"id": "B.type-country-status", "result": "pass", "evidence": "Type Person; Country United States; Work Status Studio from Substack + Brand Identity + team call (sources named). Autonomy 5 with hedged reasoning and seniority read"},
+    {"id": "C.judgment-fields", "result": "pass", "evidence": "Worked Together Never, Familiarity Don't know them, Work With? Unvetted; no clip note contradicts them"},
+    {"id": "C.identity-surname", "result": "pass", "evidence": "Freemire vs Tan surfaced as Open Question 3 and hedged in AI Notes; Are.na and Brand Identity corroborate Mouthwash partner"},
+    {"id": "D.source-provenance", "result": "pass", "evidence": "Source holds the clip note; set_by agent throughout; null source_url is the known systemic gap"},
+    {"id": "D.em-dashes-open-questions", "result": "pass", "evidence": "No em-dashes in AI Notes or Open Questions; 3 terse questions, none for an already-set field"},
+    {"id": "D.status", "result": "pass", "evidence": "Left in Enriching because of the fails above; not flipped"}
+  ]
+}

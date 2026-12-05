@@ -1,0 +1,33 @@
+{
+  "page_id": "42df84ba-ae13-8166-8d5b-f88dfd1d79d0",
+  "reviewer_version": "v1",
+  "reviewed_at": "2026-12-05T16:00:00",
+  "verdict": "pass",
+  "attempt": 1,
+  "scraper_doubts": [
+    "Strategist: captures are brand outcomes of Mouthwash projects credited to Alex Tan (Strategy), not his own hands-on design.",
+    "Pages were fetched as raw HTML per project (no render), image ids were disjoint across projects so no contamination; all eyeballed.",
+    "Project videos are self-hosted mp4 loops, no Vimeo/YouTube embeds, so none embedded.",
+    "No personal website, no personal Instagram: no context shots. IG queued (studio handle).",
+    "Base and Utah Jazz credits exist but were not captured (Base page had no CDN images in initial HTML)."
+  ],
+  "checks": [
+    {"id": "identity", "result": "pass", "evidence": "AI Notes quotes his own developments.media interview; LinkedIn and Substack agree; no wrong-person merge"},
+    {"id": "A.project-diversity", "result": "pass", "evidence": "5 distinct projects (Air Company, Literary Sport, Seed, Rose Delights, The North Face), 2-4 images each"},
+    {"id": "A.on-capability", "result": "pass", "evidence": "Brand strategy outcomes; captions honestly say 'Mouthwash Studio, credited Strategy'. Opened air-company_1, seed_4, the-north-face_3: match captions"},
+    {"id": "A.captions", "result": "pass", "evidence": "All 16 images captioned with project + mouthwash.studio project link"},
+    {"id": "A.context-shots", "result": "pass", "evidence": "No personal website or Instagram exists; studio IG not attached to him, queue entry removed by coordinator. Optional: mouthwash.studio homepage shot as memory anchor"},
+    {"id": "A.body-structure", "result": "pass", "evidence": "Live API: 18 blocks = h2 Work, 16 images, divider; Images property lists same 16 files; no em-dashes in manifest"},
+    {"id": "A.embeds", "result": "pass", "evidence": "Project videos are self-hosted mp4 loops, nothing embeddable"},
+    {"id": "B.metadata", "result": "pass", "evidence": "Type Person, LinkedIn, Brand strategy per TAXONOMY (Creative direction flagged as possible add), Location US, Work Status Studio with sources named, Works At Link set, Autonomy 5 hedged"},
+    {"id": "C.judgment", "result": "pass", "evidence": "Zero-states only, none contradicted; Source holds the clip note"},
+    {"id": "C.ai-notes", "result": "pass", "evidence": "Seniority + experience present, inferences hedged, no em-dashes"},
+    {"id": "D.open-questions", "result": "pass", "evidence": "Single terse '1. Instagram?' for a genuinely empty field"},
+    {"id": "D.provenance", "result": "pass", "evidence": "set_by agent; null source_url is the known tooling gap"}
+  ],
+  "minor_notes": [
+    "Base and Utah Jazz credits not captured and AI Notes does not mention it; add one line if convenient.",
+    "AI Notes does not state IG login wall / archive.org block; acceptable since no personal IG exists."
+  ],
+  "to": "scraper"
+}

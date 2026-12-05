@@ -1,0 +1,80 @@
+{
+  "page_id": "42df84ba-ae13-813d-92a7-c6501ed74fcf",
+  "reviewer_version": "v1",
+  "reviewed_at": "2026-12-05T18:00:00",
+  "verdict": "pass",
+  "attempt": 2,
+  "to": "scout",
+  "scraper_doubts": [
+    "12 images from 2 projects (Casa, Seed), below the 3-project target; no other Mouthwash credits for her found.",
+    "Strategy work is not visible as decks; images are the brand outcome, framed as strategy credits (Casa: Strategy; Seed: Brand Strategy & Copy).",
+    "No personal site, so no website context shot. IG not found; no IG shot, nothing queued (no handle to queue).",
+    "No Vimeo/YouTube embeds on either project page."
+  ],
+  "checks": [
+    {
+      "id": "B.works-at-link",
+      "result": "fail",
+      "to": "scout",
+      "evidence": "Live page: Works At Link is empty and Works At is empty. Brief says Mouthwash Studio is not in the DB so Works At Link should carry the employer. AI Notes only say 'working under co-founder Alex Tan'.",
+      "fix": "Set Works At Link to https://mouthwash.studio via keeper.py set, or state in AI Notes why it is withheld (staff vs freelance is unresolved, already Open Question 1)."
+    },
+    {
+      "id": "B.country",
+      "result": "fail",
+      "to": "scout",
+      "evidence": "Country is empty and AI Notes do not mention it.",
+      "fix": "Set Country if verifiable at >=0.8, otherwise add one line to AI Notes saying why it is left empty."
+    },
+    {
+      "id": "A.absence-explained",
+      "result": "fail",
+      "to": "scraper",
+      "evidence": "Only 2 projects (Casa, Seed), 12 images, below the 3-project bar. The absence is documented only in this feedback file, not in AI Notes.",
+      "fix": "Add to AI Notes: credited on only 2 mouthwash.studio projects (say how many project pages were checked), no personal site so no website context shot, no IG handle found, IG and web.archive.org blocked here. With that documented, 2 projects is acceptable for this person; the fail is the missing documentation, not the count."
+    },
+    {
+      "id": "D.open-questions",
+      "result": "fail",
+      "to": "scout",
+      "evidence": "Open Questions is one line: '1. Staff or freelance at Mouthwash? 2. Her LinkedIn/IG (none found publicly)'. Must be one numbered question per line; Q2 carries explanation that belongs in AI Notes.",
+      "fix": "Two lines: '1. Staff or freelance at Mouthwash?' and '2. LinkedIn/IG handle?'."
+    },
+    {
+      "id": "B.autonomy",
+      "result": "pass-with-note",
+      "evidence": "Person type, Autonomy empty, but AI Notes explain no seniority evidence was found. Hedged and honest, not failing. Optional: estimate from credits (strategy credit on two studio projects)."
+    }
+  ],
+  "passed_checks": [
+    {
+      "id": "identity",
+      "evidence": "Both pages are on mouthwash.studio and name Jessica Huang in strategy credits, matching the team-call screenshot. Other Jessica Huangs (read.cv UX designer, LuTra, Herman-Scheer) excluded; no image or fact comes from them."
+    },
+    {
+      "id": "A.captions-honest",
+      "evidence": "All 12 captions name project, Mouthwash Studio, and 'credited: ...', plus link. Opened casa_b07824eb (Casa logo) and seed_3eaccf1d (Seed typeface); both match."
+    },
+    {
+      "id": "A.body-structure",
+      "evidence": "Live body has 14 blocks: h2 Work, 12 images, divider. Images property lists the same 12 files; none rejected."
+    },
+    {
+      "id": "B.capabilities",
+      "evidence": "Brand strategy matches the credits; Copywriting is raised in AI Notes, not tagged."
+    },
+    {
+      "id": "C.judgment-fields",
+      "evidence": "Zero-states only, nothing in Source contradicts them."
+    },
+    {
+      "id": "D.source",
+      "evidence": "Source holds the clip provenance."
+    },
+    {
+      "id": "D.no-em-dashes",
+      "evidence": "None in AI Notes, Open Questions, captions or provenance."
+    }
+  ],
+  "re_review": "Jessica: Works At Link set, Country-empty reason in AI Notes, 2-project gap/no site/no IG/blocks documented, OQs one per line; 14 live blocks, 12 images, none rejected"
+}

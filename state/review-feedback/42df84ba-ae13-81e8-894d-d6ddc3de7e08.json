@@ -1,0 +1,41 @@
+{
+ "page_id": "42df84ba-ae13-81e8-894d-d6ddc3de7e08",
+ "scraper_doubts": [
+  "Mouthwash credits Logan Pettit as Operations (not Strategy/research) on T1 Energy and EigenCloud only; capture is the brand outcome of those projects, which does not directly evidence his tagged Brand strategy / Insights & research capabilities.",
+  "Fellow and Nike After Dark Mouthwash pages do not credit him by name; included because his own site lists them. Nike ComplexCon and Canyon Coffee images come from his own site (Mouthwash pages not found).",
+  "His site is a Cargo site; only the first media per project was reachable statically (mostly videos), so no deeper site capture.",
+  "Website shot is the bare index page (no work visible).",
+  "Instagram: none found; no IG shot, nothing queued (no URL to queue). Shopify/Instrument project not captured."
+ ],
+ "reviewer_version": "v1",
+ "reviewed_at": "2026-12-05T17:00:00",
+ "verdict": "pass",
+ "attempt": 2,
+ "checks": [
+  {
+   "id": "B.capabilities",
+   "result": "pass",
+   "evidence": "Capabilities cleared; AI Notes states the Operations / Creative Producer / LinkedIn mismatch and that nothing reaches 0.8 after further searches. Open Question 1 is terse."
+  },
+  {
+   "id": "B.instagram",
+   "result": "pass",
+   "evidence": "IG searched; @logan_pettit rejected as a different person (engineering bio), documented."
+  },
+  {
+   "id": "A.on-capability",
+   "result": "pass",
+   "evidence": "No tagged capabilities now; captions remain honest."
+  },
+  {
+   "id": "A.body-structure",
+   "result": "pass",
+   "evidence": "Live API: 23 blocks = h2 Work, 17 images, 2 embeds, 2 metadata paragraphs, divider; no em-dashes; Images property matches manifest."
+  },
+  {
+   "id": "all-other",
+   "result": "pass",
+   "evidence": "Unchanged from attempt 1 passes."
+  }
+ ]
+}

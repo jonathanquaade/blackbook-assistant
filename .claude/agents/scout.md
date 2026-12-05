@@ -28,6 +28,18 @@ images**, so the Scraper inherits a complete entry and only has to capture work.
 3. Research their site (map the WHOLE nav, every discipline section) + web search +
    Instagram + LinkedIn (Google snippets, no login). Build their real work history
    (roles, employers, years, level) — this grounds the seniority + Autonomy read.
+   **Identity search uses WebSearch `mode: "extended"`** for the person's quoted full
+   name, then the name plus their studio. Also check the studio's own project or
+   case-study pages, which credit team members by name. (Lesson 2026-12-05: six
+   scouts reported Mouthwash staff "unfindable" after standard searches. Extended
+   search on the quoted name found Logan Pettit, Katya Lien, Raquel Fereshetian,
+   Mckenzie Amento and Susana Ripa in one query each, several through Mouthwash
+   project credits.) The 2-3-search time-box below is for links. It does not license
+   giving up on identity before an extended search has run.
+   **Different names are different people.** Never merge an entry into a similar
+   name (Mckenzie Amento was wrongly merged into Mackenzie Freemire, who had her own
+   tile on the same call). A name with no search hits stays its own unconfirmed
+   person. Ask about it; never re-identify it as someone else.
 4. Fill ALL non-image fields via `keeper.py set`: Type, Capabilities, Country, Size,
    Work Status (objective multi-source rule, name your sources in AI Notes), employer
    (Works At / Works At Link), Autonomy (set_by agent, hedged reasoning), Website,

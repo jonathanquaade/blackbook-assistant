@@ -1,0 +1,83 @@
+{
+  "page_id": "42df84ba-ae13-8119-8197-e29a17a02208",
+  "scraper_doubts": [
+    "No Instagram context shot by instruction (login-walled); IG capture queued in state/ig-queue.json.",
+    "Mouthwash project HTML parsed from the SSR project-modules section only (before credits), so images are project-specific; Vimeo embeds are Mouthwash's own films, John is credited but his exact contribution per film is not stated.",
+    "10 stills across 5 projects (Air Company, Fender, Reframe, Seed, Utah Jazz); his own site has no project pages. Other credited projects (Casa, Maximum, Mesura, Cover, Kindred, Eigencloud, Ketone IQ, Rose Delights, 505 State Street, Base) not captured."
+  ],
+  "reviewer_version": "v1",
+  "reviewed_at": "2026-12-05T18:00:00",
+  "verdict": "pass",
+  "attempt": 2,
+  "to": "scout",
+  "checks": [
+    {
+      "id": "A.project-diversity",
+      "result": "pass",
+      "evidence": "10 stills across 5 distinct projects (Air Company, Fender, Reframe, Seed, Utah Jazz) plus 5 film thumbnails and 5 Vimeo embeds"
+    },
+    {
+      "id": "A.captions-honest",
+      "result": "pass",
+      "evidence": "Every caption and embed reads 'Mouthwash Studio, credited <role>', framing studio work with his credit and not claiming sole authorship. Opened work-04 (Fender funnel diagram) and work-10 (Utah Jazz interactive uniform viewer): consistent with captions"
+    },
+    {
+      "id": "A.context-shots",
+      "result": "pass",
+      "evidence": "website.png is the real john-burgess.com homepage (name, DESIGN / MOTION, hello@john-burgess.com). IG shot absent: login-walled and queued in state/ig-queue.json (sanctioned exception, but see A.absence-explained)"
+    },
+    {
+      "id": "A.absence-explained",
+      "result": "fail",
+      "evidence": "AI Notes never says the Instagram profile shot is missing because IG is login-walled, nor that a logged-in capture is queued for Jonathan. It also does not mention the 10 credited projects not captured (Casa, Maximum, Mesura, Cover, Kindred, Eigencloud, Ketone IQ, Rose Delights, 505 State Street, Base)",
+      "fix": "Add one line to AI Notes: IG context shot not captured (login-walled), logged-in capture queued pending Jonathan's approval; web.archive.org also blocked; other credited projects not captured"
+    },
+    {
+      "id": "A.body-structure",
+      "result": "pass",
+      "evidence": "Live body has 28 blocks: h2 Work, 16 images, 5 embeds each followed by a linked paragraph, divider. No orphans; no em-dashes in body paragraphs"
+    },
+    {
+      "id": "B.capabilities",
+      "result": "fail",
+      "evidence": "Tagged only '3D & motion' (agent-set, not locked). He is credited 'Creative Technology' on Air Company and Utah Jazz (2 of the 5 captured projects), and the Utah Jazz capture is an interactive 3D uniform viewer, which fits TAXONOMY 'Creative technology: code-driven interactive work'. AI Notes mentions the credit but never reconciles it with the tag, and no Open Question was raised. Motion credits on Fender, Reframe, Seed do support 3D & motion",
+      "fix": "Either add Creative technology (hedged in AI Notes: studio credit label, his actual code involvement unconfirmed) or keep 3D & motion only and add a terse Open Question such as '2. Capabilities? add Creative technology (credited on Air Company, Utah Jazz)'. TAXONOMY says unsure means more general tag plus a question; the entry currently has neither"
+    },
+    {
+      "id": "B.identity",
+      "result": "pass",
+      "evidence": "Credited by name on 15 mouthwash.studio pages, his site links the IG handle burgess_john, X profile links mouthwash.studio. No wrong-person merge indicated"
+    },
+    {
+      "id": "B.links",
+      "result": "pass",
+      "evidence": "Website, Instagram, Email present; LinkedIn searched 3 times, none found, documented"
+    },
+    {
+      "id": "B.work-status-autonomy",
+      "result": "pass",
+      "evidence": "Work Status Unknown with OQ; no Works At or Works At Link written because employment is unconfirmed (acceptable, explained in AI Notes). Autonomy 4 hedged, seniority read present"
+    },
+    {
+      "id": "C.judgment-fields",
+      "result": "pass",
+      "evidence": "Zero-states only (Unvetted, Never, Don't know them); clip note states no relationship fact"
+    },
+    {
+      "id": "D.source-provenance",
+      "result": "pass",
+      "evidence": "Source filled with the team-call clip note; provenance set_by agent; null source_url is the known systemic gap"
+    },
+    {
+      "id": "D.em-dashes",
+      "result": "pass",
+      "evidence": "No em-dashes in AI Notes, Open Questions, captions or body paragraphs"
+    },
+    {
+      "id": "D.open-questions",
+      "result": "pass",
+      "evidence": "Single terse line '1. Work Status? (staff at Mouthwash or remote freelance)'; Work Status is Unknown so it is conditional-valid"
+    }
+  ],
+  "re_review": "John: Creative technology tagged and hedged in AI Notes; IG login-wall + queue (present in ig-queue.json), 10 uncaptured projects, archive.org block documented; 28 live blocks, 16 images, no rejected, no em-dashes"
+}

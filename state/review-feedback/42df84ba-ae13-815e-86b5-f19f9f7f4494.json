@@ -1,0 +1,32 @@
+{
+  "page_id": "42df84ba-ae13-815e-86b5-f19f9f7f4494",
+  "reviewer_version": "v1",
+  "reviewed_at": "2026-12-05T16:00:00",
+  "verdict": "fail",
+  "attempt": 1,
+  "to": "scraper",
+  "scraper_doubts": [
+    "Casa credit is a shared Design credit among 7 people; Casa images are brand/website, not isolated to Pedro.",
+    "Braintrust page has no Pedro credit and Canyon Coffee slug 404s on mouthwash.studio; neither captured. Own site Nike/Loewe/Camper work not captured.",
+    "Website shot shows hero only (work grid lazy-loads); no Instagram shot (queued).",
+    "Mouthwash project years only confirmed for T1 (2024); Reframe 2025 per search snippet."
+  ],
+  "checks": [
+    {"id": "A.project-diversity", "result": "pass", "evidence": "4 distinct Mouthwash projects (Reframe, T1 Energy, Cover, Casa), 2-4 images each, interiors not just heroes"},
+    {"id": "A.own-site-work", "result": "fail", "evidence": "pedroajo.com is his own portfolio and lists Nike, Loewe, Camper, Marni work; none captured. 100% of images are Mouthwash studio work. The scraper doubts list this as skipped, but it is reachable now (nothing findable now may be deferred), and for a freelancer his own named client work is core.",
+     "fix": "scrape.py pedroajo.com --render (JS site, grid lazy-loads), open each project page, capture 2-3 images each from at least Nike, Loewe, Camper (Marni if present) with 'Project, client (own site)' captions and links. If a project page is truly not scrapable, document why in AI Notes."},
+    {"id": "A.context-shots", "result": "fail", "evidence": "website.png is a mostly blank hero ('A selection of graphic systems and digital experiences') with a half-loaded grid: one empty grey card, one card showing another person's about panel (Yuri Roga text), one near-empty. Not a usable memory anchor.",
+     "fix": "Re-shoot pedroajo.com with --render and scroll/wait so the work grid loads (or shoot the work index), confirm grid images show. Replace website.png in manifest, mark the old one rejected."},
+    {"id": "A.instagram-shot", "result": "pass", "evidence": "No IG shot; IG login-walled, entry present in state/ig-queue.json. Sanctioned path. AI Notes should say explicitly 'IG capture queued, pending Jonathan'."},
+    {"id": "A.captions-honest", "result": "fail", "evidence": "Casa captions omit that the credit is shared among 7 people; Cover captions lack year; no caption states Pedro's credited role.",
+     "fix": "Reword Casa captions to 'credited: Design, shared credit', use 'credited: X' framing, add years only where confirmed."},
+    {"id": "A.embeds", "result": "pass", "evidence": "T1 Vimeo embed plus thumbnail image with linked caption"},
+    {"id": "A.on-capability", "result": "pass", "evidence": "Web design and identity (T1 stationery/colour system, Cover palette) match tags"},
+    {"id": "A.body-structure", "result": "unverified", "evidence": "Live Notion block count not checked; re-verify after re-upload (body-reset then upload, Images property in sync with manifest)."},
+    {"id": "B.scout-metadata", "result": "pass", "evidence": "Type, Website, Instagram, Email, Capabilities, Country, Size, Work Status with sources, Autonomy 4 hedged, LinkedIn searched and asked"},
+    {"id": "C.judgment-honesty", "result": "pass", "evidence": "Zero-states not contradicted; Mouthwash staff vs collaborator hedged and asked; identity matched by name only, stated as not independently verified"},
+    {"id": "C.ai-notes", "result": "pass", "evidence": "Hedged, seniority + Autonomy reasoning present, no em-dashes"},
+    {"id": "D.source-oq", "result": "pass", "evidence": "Source is the clip note; Open Questions terse and none asks for a populated field"},
+    {"id": "D.em-dashes", "result": "pass", "evidence": "None in AI Notes, Open Questions, manifest captions"}
+  ]
+}

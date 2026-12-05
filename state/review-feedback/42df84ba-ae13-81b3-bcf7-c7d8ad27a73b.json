@@ -1,0 +1,34 @@
+{
+  "page_id": "42df84ba-ae13-81b3-bcf7-c7d8ad27a73b",
+  "reviewer_version": "v1",
+  "reviewed_at": "2026-12-05T16:00:00",
+  "verdict": "fail",
+  "attempt": 1,
+  "scraper_doubts": [
+    "Operations role, no maker work: images are Mouthwash projects she is credited on, captioned as credited: Operations.",
+    "Field Unit / Nike Member Days executive producer credit not found by web search; no images captured.",
+    "Literary Sport page gallery read via rendered DOM (its WebFetch payload was base64 only); all images eyeballed and match the brand.",
+    "No personal site; website shot is Mouthwash homepage. Instagram not captured (@mamento_ unverified); queued."
+  ],
+  "checks": [
+    {"id": "D.provenance-no-wrong-person-residue", "result": "fail",
+     "evidence": "Provenance cites https://thelimbo.substack.com/p/mackenzie as source_url on 6 fields (Type, Size, Works At Link, Worked Together, Familiarity, Work With?). That Limbo Substack interview is the Mackenzie Freemire/Tan source (quoted in AI Notes of entry 42df84ba-ae13-8100-934f-e55473081c1b). The values are fine, but the wrong person's page is recorded as evidence.",
+     "fix": "Rewrite those 6 source_urls to mouthwash.studio credit pages or the LinkedIn snippet, or null. No thelimbo URL may remain in this provenance file."},
+    {"id": "C.ai-notes-no-other-person", "result": "fail",
+     "evidence": "AI Notes names 'Mackenzie Freemire, who has her own entry'. It is only a disambiguation (no Tan, Esme, Judson or founder facts anywhere), but the brief wants no Freemire trace.",
+     "fix": "Drop the Freemire name, e.g. 'a separate tile on the team call, another team member with her own entry'."},
+    {"id": "A.context-shots", "result": "pass-with-note",
+     "evidence": "website.png is the real mouthwash.studio but only the green MW.S splash screen. Instagram absent and queued in state/ig-queue.json (sanctioned exception).",
+     "fix": "Optional: re-shoot after the splash clears so homepage content shows."},
+    {"id": "B.capabilities", "result": "pass",
+     "evidence": "Empty is acceptable: TAXONOMY has no operations or production-management tag; 'Film & video production' means moving-image producing, which no evidence supports. OQ1 asks and AI Notes explains.",
+     "fix": null},
+    {"id": "A.diversity-captions-depth", "result": "pass",
+     "evidence": "4 projects (Seed, Bonnie Clyde, Reframe, Literary Sport), 4-5 interior images each, captioned 'credited: Operations'. Opened seed1 and ls3, both match.",
+     "fix": null},
+    {"id": "D.other", "result": "pass",
+     "evidence": "0 em-dashes in provenance; 2 terse OQs, neither asks for a set field; seniority and Autonomy hedged; Source verbatim; identity grounded in Mouthwash credit pages and LinkedIn snippet. Minor: AI Notes asserts the Field Unit/Nike credit as fact while the scraper could not find it; hedge it.",
+     "fix": "Hedge the Field Unit sentence."}
+  ],
+  "to": "scout"
+}

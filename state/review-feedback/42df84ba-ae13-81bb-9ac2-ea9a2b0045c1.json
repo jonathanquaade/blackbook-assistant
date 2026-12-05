@@ -1,0 +1,46 @@
+{
+  "page_id": "42df84ba-ae13-81bb-9ac2-ea9a2b0045c1",
+  "reviewer_version": "v1",
+  "reviewed_at": "2026-12-05T16:00:00",
+  "verdict": "pass",
+  "attempt": 2,
+  "to": "scout",
+  "scraper_doubts_prior": "scraper's earlier doubts (thin capture, site unreachable, no IG) were read and are addressed in the checks below",
+  "checks": [
+    {
+      "id": "A.absence-explained",
+      "result": "pass",
+      "evidence": "Re-read live entry attempt 2: fixed. AI Notes states lame DNS, unreachable for everyone, capture thin; OQ3 asks portfolio URL."
+    },
+    {
+      "id": "B.capabilities",
+      "result": "pass",
+      "evidence": "Re-read live entry attempt 2: fixed. Capabilities = Film & video production, flagged unsure, reasoning in AI Notes."
+    },
+    {
+      "id": "A.context-shots",
+      "result": "pass",
+      "evidence": "No website or IG shot. Website domain dead (acceptable once AI Notes states the real cause); IG handle not found and Open Question 2 asks."
+    },
+    {
+      "id": "A.images-captions",
+      "result": "pass",
+      "evidence": "on-thumb.jpg opened: Federer with Elmo on grey steps, matches caption 'On, Elmo and Roger Federer, 2025 Super Bowl spot, credited freelance Art Director' (honest credit framing). Linked YouTube embed present. Only 1 project, but it is the only verifiable work; AI Notes should say the capture is thin."
+    },
+    {
+      "id": "B.identity-links-autonomy",
+      "result": "pass",
+      "evidence": "Type Person, Website, LinkedIn, Location US, Size 1, Autonomy 2 with hedged reasoning and seniority read."
+    },
+    {
+      "id": "C.judgment-honesty",
+      "result": "pass",
+      "evidence": "Zero-states fine; Work Status Unknown with sources named; Mouthwash link not asserted (Works At Link empty by design, accepted). AI Notes hedged."
+    },
+    {
+      "id": "D.source-oq-emdash",
+      "result": "pass",
+      "evidence": "Source is the clip note verbatim. No em-dashes in AI Notes, Open Questions or captions. Open Questions terse and none asks for an already-set field."
+    }
+  ]
+}
