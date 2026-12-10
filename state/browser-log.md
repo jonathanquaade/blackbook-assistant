@@ -433,3 +433,18 @@ Scheduled P1 drain fired again today. State re-verified identical to the 13th en
 NO mobile push: weekly anti-noise cadence (last ~2026-11-25, commit 45a509b; next due ~2026-12-02). Today 2026-11-29 is inside that window; a daily push on an unchanged, 14-days-known, already-reported blocker is exactly the redundant noise the cadence exists to avoid. Fix-or-pause decision already with Jonathan.
 NO wakeup scheduled: daily schedule re-fires on its own; a same-session heartbeat re-hits the identical dead env. Trigger NOT paused/disabled by me (altering Jonathan's scheduled trigger is a config change outside this unattended session's mandate; he has not asked).
 Fix (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B): add env vars NOTION_API_KEY, NOTION_DATABASE_ID (+ FIGMA_API_KEY for Figma); add allowed host api.notion.com (+ api.figma.com if wanted). Then a scheduled run drains the backlog. OR pause this daily routine until the vars exist so it stops firing into a dead env.
+
+## 2026-12-10 — /process-new scheduled drain ABORTED (environment misconfig)
+- Scheduled P1 drain could not run. Session is on environment "No env"
+  (env_01VPoJ9raWBGzQtX6Q1TKE6B): network type=limited, allowed_hosts=[],
+  network_secrets=[], no env vars.
+- `keeper.py work pipeline` failed: api.notion.com -> 403 (agent proxy: no rule
+  allows this host). Notion key (normally a proxy-injected network secret for
+  api.notion.com) is absent too.
+- Cannot self-heal: routine-started session cannot switch environments
+  (switchable_by_you=false); network/secret edits are owner-gated (approval
+  prompt, no human watching). "Default" env shows same empty config.
+- No Notion I/O possible => no entries readable, nothing actionable. Stopped
+  rather than spin on a hard 403. No wakeup scheduled. Needs Jonathan to fix the
+  scheduled task's environment: allow api.notion.com + add the Notion API key as
+  a network secret for api.notion.com (or re-point the task at the configured env).
