@@ -448,3 +448,26 @@ Fix (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B):
   rather than spin on a hard 403. No wakeup scheduled. Needs Jonathan to fix the
   scheduled task's environment: allow api.notion.com + add the Notion API key as
   a network secret for api.notion.com (or re-point the task at the configured env).
+
+## 2026-12-11 — /process-new scheduled drain ABORTED (env still misconfigured)
+- Scheduled P1 drain again could not run. Session on env "No env"
+  (env_01VPoJ9raWBGzQtX6Q1TKE6B): network type=limited, allowed_hosts=[],
+  network_secrets=[], no env vars (NOTION_API_KEY/NOTION_DATABASE_ID absent).
+- `keeper.py work pipeline` -> api.notion.com 403 (agent proxy: no rule allows
+  this host). Hard denial; not retried/routed around (README rule).
+- ARCHITECTURE NOTE: keeper.py now (line 53) falls back to a placeholder auth
+  header ('injected-by-proxy') and expects the real Notion key to be a
+  PROXY-INJECTED NETWORK SECRET for api.notion.com. So it no longer KeyErrors;
+  it fails purely at the network layer because the host is blocked AND no
+  network secret exists for it.
+- Tried update_environment(add api.notion.com): REFUSED, no human on routine run.
+  Cannot self-heal (env switch not permitted; secret/host edits owner-gated).
+- CLEANEST FIX for Jonathan: start this routine with "Run now" (attended) and
+  approve the credential prompt Claude raises -> request_credential for
+  api.notion.com both allows the host and injects the key in one step. OR add
+  it manually in env settings (allow host api.notion.com + add the Notion
+  integration key as a network secret for that host). OR pause this daily
+  routine until done so it stops firing into a dead env.
+- One mobile push this run (weekly re-surface cadence; last ~2026-11-25).
+  No wakeup scheduled (same-session heartbeat re-hits the same dead env; the
+  daily schedule re-fires on its own). Trigger NOT altered by me (owner's call).
