@@ -471,3 +471,26 @@ Fix (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B):
 - One mobile push this run (weekly re-surface cadence; last ~2026-11-25).
   No wakeup scheduled (same-session heartbeat re-hits the same dead env; the
   daily schedule re-fires on its own). Trigger NOT altered by me (owner's call).
+
+## 2026-12-11 (2nd) — /process-new scheduled drain ABORTED (same env blocker, 3rd firing today)
+- Third scheduled firing today; identical blocker to the 01:xx and 03:11 aborts.
+  Session still on env "No env" (env_01VPoJ9raWBGzQtX6Q1TKE6B): network=limited,
+  allowed_hosts=[], network_secrets=[], no NOTION_API_KEY/DATABASE_ID env vars.
+- `keeper.py work pipeline` -> api.notion.com 403 (agent proxy: no rule allows
+  this host). Hard denial, not retried/routed around (proxy README rule).
+- Deliberately did NOT re-attempt update_environment(add host) or
+  request_credential: the 03:11 run already recorded both are refused/unfillable
+  on an unattended routine (no human to approve the card / fill the key form).
+  Nothing changed env-side since, so re-prompting would only re-fail.
+- NO new push this run: the 03:11 run already pushed today on the weekly
+  re-surface cadence; a second same-day nag for an owner-only fix is noise.
+- Trigger NOT altered (owner's call). No same-session heartbeat scheduled
+  (would re-hit the same dead env); the daily schedule re-fires on its own.
+- Backups unaffected: CI backup committed eb0df06 today (876 rows), runs in a
+  separate GitHub Actions env with working Notion access. No data at risk.
+- FIX FOR JONATHAN (unchanged): run this routine once attended via "Run now" and
+  approve the request_credential prompt for api.notion.com (allows host + injects
+  the Notion key in one step); OR in the env's Network settings allow
+  api.notion.com AND add the Notion integration key as a network secret for it;
+  OR pause this daily routine until the env is fixed so it stops firing into a
+  dead environment.
