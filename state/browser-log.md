@@ -494,3 +494,28 @@ Fix (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B):
   api.notion.com AND add the Notion integration key as a network secret for it;
   OR pause this daily routine until the env is fixed so it stops firing into a
   dead environment.
+
+## 2026-12-12 — /process-new scheduled drain ABORTED (same env blocker, 4th firing)
+- Scheduled P1 drain again could not run. Session on env "No env"
+  (env_01VPoJ9raWBGzQtX6Q1TKE6B): network type=limited, allowed_hosts=[],
+  network_secrets=[], no NOTION_API_KEY/DATABASE_ID env vars. Unchanged since
+  the three 2026-12-11 aborts.
+- `keeper.py work pipeline` -> api.notion.com 403 (agent proxy: no rule allows
+  this host). Hard denial; not retried/routed around (proxy README rule).
+- update_environment(add api.notion.com): REFUSED again (no human on routine
+  run; approval card cannot be answered unattended). Cannot self-heal (env
+  switch not permitted; host/secret edits owner-gated). No Notion I/O =>
+  nothing readable, nothing actionable.
+- NO push this run: a mobile push went out 2026-12-11 on the re-surface cadence;
+  the issue is owner-gated and unchanged, so a same-week second nag is noise.
+  Durable record kept here instead.
+- Trigger NOT altered (owner's call). No same-session heartbeat scheduled
+  (would re-hit the same dead env; the daily schedule re-fires on its own).
+- Backups unaffected (CI runs in a separate GitHub Actions env with working
+  Notion access). No data at risk.
+- FIX FOR JONATHAN (unchanged): run this routine once attended via "Run now" and
+  approve the request_credential / env prompt for api.notion.com (allows host +
+  injects the Notion key in one step); OR in the env's Network settings allow
+  api.notion.com AND add the Notion integration key as a network secret for it;
+  OR pause this daily routine until the env is fixed so it stops firing into a
+  dead environment.
