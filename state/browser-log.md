@@ -519,3 +519,30 @@ Fix (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B):
   api.notion.com AND add the Notion integration key as a network secret for it;
   OR pause this daily routine until the env is fixed so it stops firing into a
   dead environment.
+
+## 2026-12-12 (2nd) — /process-new scheduled drain ABORTED (same env blocker, 5th firing)
+- Scheduled P1 drain again could not run. Session on env "No env"
+  (env_01VPoJ9raWBGzQtX6Q1TKE6B): network type=limited, allowed_hosts=[],
+  network_secrets=[], no NOTION_API_KEY/DATABASE_ID env vars. Unchanged since
+  the three 2026-12-11 aborts and the 2026-12-12 01:10 abort.
+- `keeper.py work pipeline` -> api.notion.com 403 (agent proxy: no rule allows
+  this host). Hard denial; not retried/routed around (proxy README rule). No
+  Notion I/O => board unreadable, zero actionable work.
+- update_environment(set network=unrestricted) proposed: REFUSED again (no human
+  on routine run; approval card cannot be answered unattended). Refusal's own
+  instruction: a person allows it by starting this routine with "Run now" and
+  answering the request in that attended run, or by editing env Network settings.
+- NO push this run: a mobile push went out 2026-12-11 on the ~weekly re-surface
+  cadence; owner-gated and unchanged, so a same-day/same-week second nag is
+  noise. Durable record kept here instead. (Next re-surface ~2026-12-18 if still
+  broken.)
+- Trigger NOT altered (owner's call). No same-session heartbeat scheduled (would
+  re-hit the same dead env; the daily schedule re-fires on its own).
+- Backups unaffected (CI runs in a separate GitHub Actions env with working
+  Notion access). No data at risk.
+- FIX FOR JONATHAN (unchanged): run this routine once attended via "Run now" and
+  approve the env/credential prompt for api.notion.com (allows host, and
+  request_credential also injects the Notion key in one step); OR in the env's
+  Network settings set network access to unrestricted (or allow api.notion.com +
+  add the Notion integration key as a network secret for it); OR pause this daily
+  routine until the env is fixed so it stops firing into a dead environment.
