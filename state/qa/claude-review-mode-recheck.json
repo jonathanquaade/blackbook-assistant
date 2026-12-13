@@ -1,0 +1,6 @@
+{"branch":"claude/review-mode-recheck","range":"origin/main...628a471","date":"2026-12-03","verdict":"pass",
+"checks":{"test":"223/223 pass","lint":"pass","typecheck":"pass","build":"pass","smoke":"pass"},
+"findings":[
+{"severity":"nit","file":"web/src/components/live-review.tsx:341","issue":"onUndo POSTs /api/review/undo without a mode refresh. It only reverts a decision already sync saved/pending/failed and the server gate holds; not a decision POST.","fix":"None required."}],
+"resolved":{"retry":"live-review.tsx:376-380 retryNow awaits refreshMode, returns unless retrySends(live); onRetry uses it (line 461)","superseded_refresh":"review-mode.ts modeAfterRefresh(fresh, superseded) returns OFF_MODE when superseded; unit tests cover"},
+"checked":{"post_paths":"send() is called only from onDecide (guarded by sendsDecision(live) after refreshMode), saveNow (refreshMode + heldLocally), retryNow (refreshMode + retrySends); the only fetch to /api/review/decision is inside send","writeback_never_set_to_1":true,"notion_writes":"none","em_dashes":"none in added lines"}}
