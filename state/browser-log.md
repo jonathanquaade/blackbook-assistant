@@ -654,3 +654,13 @@ Fix (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B):
   network secret in one step); OR in the env's Network settings allow api.notion.com AND add the
   Notion integration key as a network secret for it; OR pause/disable this daily routine until the
   env is fixed so it stops firing into a dead environment.
+- 2026-12-14T03:08 UTC — /process-new drain re-fire (~2h after the 01:08 abort, 2204d7ba).
+  env env_01VPoJ9raWBGzQtX6Q1TKE6B unchanged: network type=limited, allowed_hosts=[],
+  network_secrets=[], no env vars. `keeper.py work pipeline` -> api.notion.com Tunnel 403
+  (agent proxy: no rule allows this host), 5 rejected connections. Board unreadable, zero
+  actionable P1 work. No self-serve route (request_credential / update_environment both need an
+  approval card no human can answer in this unattended fire). NO push this firing: unchanged,
+  already-reported, owner-gated blocker; last mobile push 2026-12-11, within the ~weekly
+  re-surface cadence (next ~2026-12-18 if still broken) -- pushing 3 days on would be the exact
+  same-week daily nag the cadence avoids. No heartbeat scheduled (would re-hit the dead env).
+  FIX FOR JONATHAN unchanged (see 01:08 entry above). Backups unaffected (separate CI env).
