@@ -685,3 +685,25 @@ Fix (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B):
   step); OR in the env's Network settings allow api.notion.com AND add the Notion integration key as
   a network secret for it; OR pause/disable this daily routine until the env is fixed so it stops
   firing into a dead environment.
+
+- 2026-12-15T01:08 UTC — /process-new drain re-fire (overnight "P1 backlog drain",
+  trig_01ExUwv4V8J7cF2uHkMPyM5K). 4th consecutive identical failure (2026-12-14 x3 at 01:08/
+  03:08/23:08, now 2026-12-15 01:08). env env_01VPoJ9raWBGzQtX6Q1TKE6B ("No env") re-verified via
+  get_environment, unchanged: network type=limited, allowed_hosts=[], network_secrets=[], no env
+  vars; "Default" (env_01AZNYrhQTpDfSFaf4tYJWpJ) still the only other env; env editable_by_you=true.
+  `keeper.py work pipeline` -> api.notion.com Tunnel 403 (agent proxy: no rule or network setting
+  allows this host), 5 rejected connections. Board unreadable, zero actionable P1 work. keeper.py
+  (KEY line ~53: NOTION_API_KEY or 'injected-by-proxy') is built to have the proxy inject the Notion
+  Authorization header for api.notion.com, so the fix is a network secret on the env, not a repo env
+  var. No self-serve route: request_credential(api.notion.com) re-attempted this fire -> refused
+  (unattended, credential card cannot be answered with no human present); update_environment NOT
+  attempted (same approval-card reason). NO push this firing: unchanged, already-reported, owner-
+  gated blocker; last mobile push 2026-12-11, within the ~weekly re-surface cadence (next ~2026-12-18
+  if still broken) -- a push 4 days on is the exact same-week daily nag the cadence exists to avoid.
+  No heartbeat scheduled (would re-hit the dead env; the daily schedule re-fires on its own). Trigger
+  left as the owner set it. Backups unaffected (daily CI backup runs in a separate GitHub Actions env
+  with working Notion access). No data at risk. FIX FOR JONATHAN (unchanged): run this routine once
+  attended via "Run now" and answer the request_credential prompt for api.notion.com (allows the host
+  AND injects the Notion key as a network secret in one step); OR in the env's Network settings allow
+  api.notion.com AND add the Notion integration key as a network secret for it; OR pause/disable this
+  daily routine until the env is fixed so it stops firing into a dead environment.
