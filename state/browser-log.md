@@ -755,3 +755,28 @@ Fix (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B):
   secret in one step); OR in the env's Network settings allow api.notion.com AND add the Notion
   integration key as a network secret for it; OR pause/disable this daily routine until the env is fixed
   so it stops firing into a dead environment.
+
+- 2026-12-16T03:08 UTC /process-new drain re-fire (overnight "P1 backlog drain",
+  trig_01ExUwv4V8J7cF2uHkMPyM5K). 7th consecutive identical failure (2026-12-14 x3 at 01:08/03:08/
+  23:08, 2026-12-15 01:08 & 03:08, 2026-12-16 01:08, now 2026-12-16 03:08). env
+  env_01VPoJ9raWBGzQtX6Q1TKE6B ("No env") re-verified fresh via get_environment, unchanged: network
+  type=limited, allowed_hosts=[], network_secrets=[], no env vars; "Default"
+  (env_01AZNYrhQTpDfSFaf4tYJWpJ) still the only other env; env editable_by_you=true, is_current=true.
+  `keeper.py work pipeline` -> api.notion.com Tunnel 403 (agent proxy: no rule or network setting
+  allows this host), 5 rejected connections, confirmed again via /root/.ccr/README.md (403 = host not
+  allowed for this session, do not retry). Board unreadable, zero actionable P1 work. keeper.py Notion
+  key is a proxy-injected network secret for api.notion.com in cloud (NOT a repo env var), so the fix
+  is allow-host AND inject-key together. Self-serve NOT attempted this fire: update_environment and
+  request_credential both need an approval card no human can answer unattended (refused on prior fires;
+  tool guidance = do not re-call a denied host / re-surface a refused approval card with no human
+  present). NO push this firing: unchanged, already-reported, owner-gated blocker; last mobile push
+  2026-12-11 (5 days ago), inside the ~weekly re-surface cadence (next ~2026-12-18 if still broken) --
+  a push 5 days on is the same-week daily nag the cadence exists to avoid. No heartbeat scheduled
+  (would re-hit the dead env; the daily schedule re-fires on its own). Trigger left as the owner set
+  it. Backups unaffected (daily CI backup runs in a separate GitHub Actions env with working Notion
+  access; last repo backup commit 2026-12-15T05:27 877 rows). No data at risk. FIX FOR JONATHAN
+  (unchanged): run this routine once attended via "Run now" and answer the request_credential prompt
+  for api.notion.com (allows the host AND injects the Notion key as a network secret in one step); OR
+  in the env's Network settings allow api.notion.com AND add the Notion integration key as a network
+  secret for it; OR pause/disable this daily routine until the env is fixed so it stops firing into a
+  dead environment.
