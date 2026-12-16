@@ -729,3 +729,29 @@ Fix (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B):
   network secret in one step); OR in the env's Network settings allow api.notion.com AND add the Notion
   integration key as a network secret for it; OR pause/disable this daily routine until the env is fixed
   so it stops firing into a dead environment.
+
+- 2026-12-16T01:08 UTC /process-new drain re-fire (overnight "P1 backlog drain",
+  trig_01ExUwv4V8J7cF2uHkMPyM5K). 6th consecutive identical failure (2026-12-14 x3 at 01:08/03:08/
+  23:08, 2026-12-15 01:08 & 03:08, now 2026-12-16 01:08). env env_01VPoJ9raWBGzQtX6Q1TKE6B ("No env")
+  re-verified via get_environment, unchanged: network type=limited, allowed_hosts=[], network_secrets=[],
+  no env vars; "Default" (env_01AZNYrhQTpDfSFaf4tYJWpJ) still the only other env; env editable_by_you=true.
+  `keeper.py work pipeline` -> api.notion.com Tunnel 403 (agent proxy: no rule or network setting allows
+  this host), 5 rejected connections. Board unreadable, zero actionable P1 work. keeper.py (confirmed at
+  scripts/keeper.py lines 48-55: Notion key is a proxy-injected network secret for api.notion.com in
+  cloud sessions, NOT a repo env var; KEY defaults to 'injected-by-proxy' and the proxy overwrites the
+  Authorization header), so the fix is a network secret on the env, not just allowing the host.
+  Self-serve attempted and refused this fire: update_environment(add api.notion.com) -> refused
+  (unattended, approval card cannot be answered, no human present); request_credential NOT re-attempted
+  (denied on prior fires, tool guidance = do not re-call a denied host). Note even a bare host-allow would
+  be insufficient without the injected key, so the owner path (request_credential, which allows host AND
+  injects key together) is the clean single step. NO push this firing: unchanged, already-reported,
+  owner-gated blocker; last mobile push 2026-12-11, within the ~weekly re-surface cadence (next
+  ~2026-12-18 if still broken) -- a push 5 days on is the exact same-week daily nag the cadence exists to
+  avoid. No heartbeat scheduled (would re-hit the dead env; the daily schedule re-fires on its own).
+  Trigger left as the owner set it. Backups unaffected (daily CI backup runs in a separate GitHub Actions
+  env with working Notion access; last repo backup commit 2026-12-15T05:27 877 rows). No data at risk.
+  FIX FOR JONATHAN (unchanged): run this routine once attended via "Run now" and answer the
+  request_credential prompt for api.notion.com (allows the host AND injects the Notion key as a network
+  secret in one step); OR in the env's Network settings allow api.notion.com AND add the Notion
+  integration key as a network secret for it; OR pause/disable this daily routine until the env is fixed
+  so it stops firing into a dead environment.
