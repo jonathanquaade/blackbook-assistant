@@ -839,3 +839,31 @@ Fix (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B):
   secret in one step); OR in the env's Network settings allow api.notion.com AND add the Notion
   integration key as a network secret for it; OR pause/disable this daily routine until the env is
   fixed so it stops firing into a dead environment.
+
+- 2026-12-17T03:08 UTC /process-new drain re-fire (overnight "P1 backlog drain",
+  trig_01ExUwv4V8J7cF2uHkMPyM5K). 10th consecutive identical failure (2026-12-14 x3, 2026-12-15 x2,
+  2026-12-16 01:08/03:08/23:08, 2026-12-17 01:08/03:08). Session landed in detached HEAD; git checkout
+  main + pull (clean, HEAD be45ccc4). env env_01VPoJ9raWBGzQtX6Q1TKE6B ("No env") re-verified via
+  get_environment, unchanged: network type=limited, allowed_hosts=[], network_secrets=[], no env vars,
+  editable_by_you=true, is_current=true. "Default" (env_01AZNYrhQTpDfSFaf4tYJWpJ) also re-checked:
+  allowed_hosts=[], network_secrets=[], NOT switchable from a routine-started session, so still no
+  working env to fall back to. `keeper.py work pipeline` -> api.notion.com Tunnel 403 (agent proxy: no
+  rule/network setting allows this host), 5 rejected connections. Board unreadable, zero actionable P1
+  work across all buckets. This fire DID attempt request_credential(api.notion.com) once to try to
+  surface the one-tap fix card; refused as expected (no human present on an unattended routine run,
+  nothing changed). That is the clean single fix because the keeper Notion key is a proxy-injected
+  network secret for api.notion.com in cloud (NOT a repo env var), so allowing the host alone is
+  insufficient without the injected key; request_credential allows the host AND injects the key in one
+  step. NO push this firing: unchanged, already-reported, owner-gated blocker; last mobile push
+  2026-12-11 (6 days ago), inside the deliberate ~weekly re-surface cadence. Today is day 6; a push now
+  is the same-week daily nag the cadence exists to avoid, and nothing has changed since the last ping.
+  The next fire on/after 2026-12-18 (day 7) carries the weekly re-surface. No heartbeat scheduled
+  (would re-hit the dead env all night; the daily schedule re-fires on its own). Trigger left as the
+  owner set it (disabling his routine is an outward config change he did not ask for; reported, not
+  done). Backups unaffected (daily CI backup runs in a separate GitHub Actions env with working Notion
+  access; last backup commit 2026-12-16T19:03 877 rows). No data at risk. FIX FOR JONATHAN (unchanged):
+  run this routine once attended via "Run now" and answer the request_credential prompt for
+  api.notion.com (allows the host AND injects the Notion key as a network secret in one step); OR in
+  the env's Network settings allow api.notion.com AND add the Notion integration key as a network
+  secret for it; OR pause/disable this daily routine until the env is fixed so it stops firing into a
+  dead environment.
