@@ -103,10 +103,10 @@ class FailClosed(unittest.TestCase):
             keeper.auto_ingest(PAGE)
 
     def test_the_committed_list_is_exactly_the_shared_integration(self):
-        self.assertEqual(CONTRACT['writeback_bot_ids'], ['37df84ba-ae13-8165-ac87-00270311d6dc'])
+        self.assertEqual(CONTRACT['writeback_bot_ids'], ['3390bcac-5afa-4377-a332-fe81f88bd032'])
         self.ids.stop()
         with mock.patch.object(keeper, 'ENV', {}), mock.patch.dict(os.environ, {'BLACKBOOK_WRITEBACK_BOT_IDS': ''}):
-            self.assertEqual(keeper.trusted_bot_ids(), {'37df84baae138165ac8700270311d6dc'})
+            self.assertEqual(keeper.trusted_bot_ids(), {'3390bcac5afa4377a332fe81f88bd032'})
         self.ids.start()
 
     def test_agents_can_never_create_comments(self):
