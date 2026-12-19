@@ -894,3 +894,29 @@ Fix (Jonathan, title-bar env menu > Edit "No env" env_01VPoJ9raWBGzQtX6Q1TKE6B):
   step); OR in the env's Network settings allow api.notion.com AND add the Notion integration key as a
   network secret for it; OR pause/disable this daily routine until the env is fixed so it stops firing
   into a dead environment.
+
+- 2026-12-19T03:08 UTC /process-new drain re-fire (overnight "P1 backlog drain",
+  trig_01ExUwv4V8J7cF2uHkMPyM5K). 12th consecutive identical failure (daily since 2026-12-13).
+  Session landed in detached HEAD (HEAD was 200b8941 daily backup 2026-12-18T15:12); git checkout
+  main + pull origin main, fast-forwarded, clean. env env_01VPoJ9raWBGzQtX6Q1TKE6B ("No env")
+  re-verified via get_environment, unchanged: network type=limited, allowed_hosts=[],
+  network_secrets=[], no env vars, editable_by_you=true, is_current=true. "Default"
+  (env_01AZNYrhQTpDfSFaf4tYJWpJ) still the only other cloud env, not switchable from a
+  routine-started session. `keeper.py work pipeline` -> api.notion.com Tunnel 403 (agent proxy:
+  no rule/network setting allows this host), 5 rejected connections. Board unreadable, zero
+  actionable P1 work across all buckets (new/needs_scraper/needs_review/bounced/at_cap/stalled).
+  Confirmed NO NOTION_* env var and no network secret present: the blocker is BOTH the host AND a
+  missing Notion token. Did NOT re-attempt request_credential/update_environment this fire: both
+  owner-gated, confirmed refused on an unattended run (2026-12-17 03:08), and request_credential's
+  own guidance says not to re-call a denied credential prompt; repeating per-firing is churn, not a
+  fix, and nothing has changed. SENT the weekly re-surface mobile push this fire: last push was
+  2026-12-11 (8 days ago), past the deliberate ~weekly cadence, and the intended day-7 (2026-12-18)
+  re-surface has no record of firing. No heartbeat scheduled (would re-hit the dead env all night;
+  the daily schedule re-fires on its own). Trigger left as the owner set it (disabling his routine
+  is an outward config change he did not ask for; reported, not done). Backups unaffected (daily CI
+  backup runs in a separate GitHub Actions env with working Notion access; last backup 200b8941
+  2026-12-18T15:12, 877 rows). No data at risk. FIX FOR JONATHAN (unchanged): run this routine once
+  attended via "Run now" and answer the request_credential prompt for api.notion.com (allows the
+  host AND injects the Notion key as a network secret in one step); OR in the env's Network settings
+  allow api.notion.com AND add the Notion integration key as a network secret for it; OR
+  pause/disable this daily routine until the env is fixed so it stops firing into a dead environment.
